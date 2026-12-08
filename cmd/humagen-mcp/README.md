@@ -2,14 +2,18 @@
 
 The MCP server exposes Humagen SDK tool packs and can expose a Humagen agent. It uses the [Model Context Protocol](https://modelcontextprotocol.io/) over stdio or streamable HTTP with bearer authentication.
 
+From the Humagen CLI checkout, install the MCP server with Go:
+
 ```bash
-go install github.com/urmzd/humagen-cli/cmd/humagen-mcp@latest
+go install ./cmd/humagen-mcp
 ```
 
-When a CLI release is available, install its checksum-verified binary for Linux or macOS:
+When a CLI release is available, use the GitHub CLI to sign in with repository
+access and install the checksum-verified binary from the checkout:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/urmzd/humagen-cli/main/install.sh | BIN=humagen-mcp bash
+gh auth status
+BIN=humagen-mcp bash install.sh
 ```
 
 ## Usage
