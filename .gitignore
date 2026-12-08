@@ -6,3 +6,8 @@
 .env
 .env.local
 /.direnv/
+
+# Golden outputs and project-discovery fixtures.
+!/cmd/**/testdata/**/*.out
+!/cmd/humagen/testdata/import/project/.claude/
+!/cmd/humagen/testdata/import/project/.claude/**

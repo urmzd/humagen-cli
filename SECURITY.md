@@ -4,8 +4,7 @@
 
 | Version | Supported |
 |---------|-----------|
-| 0.3.x   | Yes       |
-| < 0.3   | No        |
+| Current main branch | Yes |
 
 ## Reporting a Vulnerability
 
