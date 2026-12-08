@@ -16,6 +16,28 @@ Try `/evals` for the workflow, then `/evals validate PATH` to run the validator 
 
 Use `/quit` to leave the workbench and Esc to cancel an active command. Run script and protocol commands from the shell as before. The workbench session stays in memory. Use `humagen agent run --session ID` for saved conversations.
 
+### Harness profiles
+
+Type `/profile ` to complete profiles in the working directory. Type
+`/profile NAME ` to complete an entry point. Press Enter to switch. If the
+profile has one entry point, Humagen selects it automatically. You can also
+pass a path to a `<name>.saige.yml` file. The header shows the active profile's
+name, version, and entry point.
+
+Humagen keeps a conversation for each profile revision and entry point until
+you quit. Switching starts a fresh transcript view. The agent resumes its
+conversation history when you return. Use `/profile default` for the workbench
+assistant and `/profile guide` for the profile management skill.
+
+```bash
+# Create and check a profile alongside its workspace.
+humagen profile init review.saige.yml --agent repo-steward@1.2.0 --entrypoint review
+humagen profile validate review.saige.yml --agents-dir examples/agents
+humagen --agents-dir examples/agents
+```
+
+Then enter `/profile review` in the workbench.
+
 ## Agent runs and sessions
 
 Each `humagen agent run` invocation streams one turn and exits. Pass a definition name, or `-` to use the configured model directly:

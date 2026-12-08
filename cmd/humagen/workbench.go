@@ -44,7 +44,7 @@ func runWorkbench(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	catalog, err := skills.NewCatalog(ctx, []skills.SkillSource{
-		skills.NewFSSource("saige workbench", workbenchSkills, "workbench-skills"),
+		skills.NewFSSource("humagen workbench", workbenchSkills, "workbench-skills"),
 	})
 	if err != nil {
 		return err
@@ -56,33 +56,100 @@ func runWorkbench(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	menu := terminalWorkbench{root: describeWorkbenchCommand(cmd), catalog: catalog, skills: skillList, executable: executable}
-	host := workbenchAgent{menu: &menu, flags: persistentFlagVars}
-	defer host.close()
+	root := describeWorkbenchCommand(cmd)
+	picker := workbenchProfiles{cmd: cmd}
+	var active workbenchProfile
+	sessions := make(map[workbenchProfile]*workbenchAgent)
+	defer func() {
+		for _, session := range sessions {
+			session.close()
+		}
+	}()
 
-	runner := tui.Runner{
-		Title:     "Humagen",
-		In:        input,
-		Out:       output,
-		OpenAgent: host.open,
-		Commands:  &tui.CommandMenu{Suggest: menu.suggest, Resolve: menu.resolve},
+	for {
+		profile := active
+		menu := terminalWorkbench{
+			root: root, catalog: catalog, skills: skillList, executable: executable,
+			profiles: &picker, active: profile,
+		}
+		session := sessions[profile]
+		if session == nil {
+			session = &workbenchAgent{}
+			sessions[profile] = session
+		}
+
+		view, cancel := context.WithCancel(ctx)
+		next := make(chan workbenchProfile, 1)
+		menu.switchProfile = func(selection workbenchProfile) {
+			next <- selection
+			cancel()
+		}
+		runner := tui.Runner{
+			Title: profile.title(),
+			In:    input,
+			Out:   output,
+			OpenAgent: func(ctx context.Context) (*agent.Agent, error) {
+				return session.open(ctx, func() (*agent.Agent, func(), error) {
+					if profile.path != "" {
+						return picker.open(ctx, profile)
+					}
+					return openWorkbenchAssistant(ctx, persistentFlagVars, &menu)
+				})
+			},
+			Commands: &tui.CommandMenu{Suggest: menu.suggest, Resolve: menu.resolve},
+		}
+		err := runner.Run(view, session.current())
+		cancel()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		select {
+		case active = <-next:
+		default:
+			return err
+		}
 	}
-	return runner.Run(ctx, nil)
 }
 
 type workbenchAgent struct {
-	menu  *terminalWorkbench
-	flags *commonFlags
-
 	mu      sync.Mutex
 	closed  bool
+	agent   *agent.Agent
 	cleanup func()
 }
 
-func (w *workbenchAgent) open(ctx context.Context) (*agent.Agent, error) {
-	bundle, err := resolveBundle(ctx, w.flags, false)
+func (w *workbenchAgent) current() *agent.Agent {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.agent
+}
+
+func (w *workbenchAgent) open(ctx context.Context, open func() (*agent.Agent, func(), error)) (*agent.Agent, error) {
+	if a := w.current(); a != nil {
+		return a, nil
+	}
+	a, cleanup, err := open()
 	if err != nil {
 		return nil, err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed || ctx.Err() != nil {
+		cleanup()
+		return nil, context.Canceled
+	}
+	if w.agent != nil {
+		cleanup()
+		return w.agent, nil
+	}
+	w.agent, w.cleanup = a, cleanup
+	return a, nil
+}
+
+func openWorkbenchAssistant(ctx context.Context, flags *commonFlags, menu *terminalWorkbench) (*agent.Agent, func(), error) {
+	bundle, err := resolveBundle(ctx, flags, false)
+	if err != nil {
+		return nil, nil, err
 	}
 	cleanup := func() {
 		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -91,26 +158,15 @@ func (w *workbenchAgent) open(ctx context.Context) (*agent.Agent, error) {
 	}
 	a, err := agent.New(agent.Config{
 		Name: cliName,
-		SystemPrompt: *w.flags.system + "\nYou help the user manage Humagen. Load the matching Saige skill and use saige_command_help to check command syntax. " +
+		SystemPrompt: *flags.system + "\nYou help the user manage Humagen. Load the matching bundled skill and use saige_command_help to check command syntax. " +
 			"Give the user a specific slash command to run locally. Ask for missing inputs. Never claim a command ran unless you have its result.",
-		Tools: types.NewToolRegistry(workbenchHelpTool{w.menu.root}),
-	}, agent.WithPreset(bundle), skills.WithSkills(w.menu.catalog, nil))
+		Tools: types.NewToolRegistry(workbenchHelpTool{menu.root}),
+	}, agent.WithPreset(bundle), skills.WithSkills(menu.catalog, nil))
 	if err != nil {
 		cleanup()
-		return nil, err
+		return nil, nil, err
 	}
-
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.closed || ctx.Err() != nil {
-		cleanup()
-		return nil, context.Canceled
-	}
-	if w.cleanup != nil {
-		w.cleanup()
-	}
-	w.cleanup = cleanup
-	return a, nil
+	return a, cleanup, nil
 }
 
 func (w *workbenchAgent) close() {
@@ -124,10 +180,13 @@ func (w *workbenchAgent) close() {
 }
 
 type terminalWorkbench struct {
-	root       *workbenchCommand
-	catalog    skills.SkillCatalog
-	skills     []skills.SkillMeta
-	executable string
+	root          *workbenchCommand
+	catalog       skills.SkillCatalog
+	skills        []skills.SkillMeta
+	executable    string
+	profiles      *workbenchProfiles
+	active        workbenchProfile
+	switchProfile func(workbenchProfile)
 }
 
 type workbenchCommand struct {
@@ -183,6 +242,9 @@ func (w *terminalWorkbench) resolve(input string) (tui.CommandAction, error) {
 	name, remainder, _ := strings.Cut(line, " ")
 	if request, ok := strings.CutPrefix(strings.TrimSpace(remainder), "ask "); ok {
 		if skill, err := w.catalog.Load(context.Background(), cliName, name); err == nil {
+			if w.active.path != "" {
+				return tui.CommandAction{}, errors.New("switch to /profile default to ask the workbench assistant about a skill")
+			}
 			return tui.CommandAction{Prompt: "Use the " + skill.Name + " skill. " + strings.TrimSpace(request)}, nil
 		}
 	}
@@ -196,6 +258,9 @@ func (w *terminalWorkbench) resolve(input string) (tui.CommandAction, error) {
 	}
 
 	node, matched := w.root.match(args)
+	if w.profiles != nil && args[0] == "profile" && matched == 1 && !requestsHelp(args[1:]) {
+		return w.resolveProfile(args[1:])
+	}
 	if matched == 0 || !node.runnable {
 		if len(args) == 1 {
 			if skill, err := w.catalog.Load(context.Background(), cliName, args[0]); err == nil {
@@ -270,7 +335,7 @@ func (w *terminalWorkbench) help(args []string) (string, error) {
 	for _, child := range node.children {
 		fmt.Fprintf(&output, "  /%-15s %s\n", child.name, child.description)
 	}
-	output.WriteString("  /continue       Resume a stopped turn\n  /quit           Exit Saige")
+	output.WriteString("  /continue       Resume a stopped turn\n  /quit           Exit Humagen")
 	return output.String(), nil
 }
 
@@ -302,6 +367,9 @@ func (w *terminalWorkbench) suggest(input string) []tui.CommandHint {
 		replace = "/"
 	}
 	node, matched := w.root.match(words)
+	if w.profiles != nil && matched == 1 && words[0] == "profile" && !strings.HasPrefix(prefix, "-") {
+		return w.suggestProfiles(node, words[1:], prefix)
+	}
 	var hints []tui.CommandHint
 	add := func(name, description string) {
 		if strings.HasPrefix(name, prefix) {
@@ -322,7 +390,7 @@ func (w *terminalWorkbench) suggest(input string) []tui.CommandHint {
 			}
 			add(workbenchHelpCommand, "List commands and skills")
 			add("continue", "Resume a stopped turn")
-			add("quit", "Exit Saige")
+			add("quit", "Exit Humagen")
 		}
 	}
 	if strings.HasPrefix(prefix, "-") && matched > 0 {
