@@ -1,15 +1,19 @@
 # humagen-mcp
 
-MCP server binary that exposes saige tool packs, and optionally a humagen agent, over the [Model Context Protocol](https://modelcontextprotocol.io/). It serves stdio by default, or streamable HTTP with bearer authentication. Any MCP-compatible client can use saige tools: Claude Code, Codex, Gemini CLI, and others.
+The MCP server exposes Humagen SDK tool packs and can expose a Humagen agent. It uses the [Model Context Protocol](https://modelcontextprotocol.io/) over stdio or streamable HTTP with bearer authentication.
+
+From the Humagen CLI checkout, install the MCP server with Go:
 
 ```bash
-go install github.com/urmzd/saige/cmd/saige-mcp@latest
+go install ./cmd/humagen-mcp
 ```
 
-Or install a pre-built, checksum-verified binary (Linux and macOS, amd64 and arm64):
+When a CLI release is available, use the GitHub CLI to sign in with repository
+access and install the checksum-verified binary from the checkout:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/urmzd/saige/main/install.sh | BIN=humagen-mcp bash
+gh auth status
+BIN=humagen-mcp bash install.sh
 ```
 
 ## Usage
@@ -92,7 +96,7 @@ An unknown pack name is an error. A selected pack whose dependency is missing is
 
 ## Approval and annotations
 
-`store_knowledge` and `kg_ingest` write to the knowledge graph, so saige marks them for human approval.
+`store_knowledge` and `kg_ingest` write to the knowledge graph, so the SDK marks them for human approval.
 Inside a humagen agent the loop pauses for that approval. Over MCP the server enforces it, according to `--approval`.
 The server treats a marker of any kind, such as `audit` or `rate_limit`, as needing approval, because it has no agent loop to resolve the marker otherwise.
 
@@ -116,7 +120,7 @@ Use `--read-only` to omit direct mutating pack tools, reject definitions that re
 
 See [`tools/research`](../../tools/research/README.md) for the research tools.
 
-`eval_run` scores outputs you pass in with saige's deterministic scorers (`exact_match`, `token_f1`, `contains`, `regex_count`, `json_schema` and the others in `eval.DefaultRegistry`) and returns per-case scores and the aggregate. `eval_compare` scores a baseline and a candidate set with the same scorers and returns the paired comparison: per-metric deltas with intervals and the cases that improved or regressed. Neither calls a model or writes anything.
+`eval_run` scores outputs you pass in with the SDK's deterministic scorers (`exact_match`, `token_f1`, `contains`, `regex_count`, `json_schema` and the others in `eval.DefaultRegistry`) and returns per-case scores and the aggregate. `eval_compare` scores a baseline and a candidate set with the same scorers and returns the paired comparison: per-metric deltas with intervals and the cases that improved or regressed. Neither calls a model or writes anything.
 
 ```json
 {
@@ -153,7 +157,7 @@ With `--agent-schema`, the agent answers with a JSON object matching the schema,
 }}
 ```
 
-The agent's provider credentials come from the environment, as for the `saige` CLI (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and so on).
+The agent's provider credentials come from the environment, as for the `humagen` CLI (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and so on).
 
 A marked tool the agent calls is decided as a direct call would be: `elicit` asks the client, and `deny` refuses. `host` cannot apply, because the client's permission prompt covered the agent tool and not the calls the agent makes, so those calls are refused with a message naming `--approval=elicit`. The model sees each refusal and can answer without the tool. The agent tool carries `destructiveHint` when any of its tools needs approval.
 
@@ -166,13 +170,13 @@ With `elicit` and a client that has no elicitation (opencode, Zed), the call is 
 ### Claude Code
 
 ```bash
-claude mcp add saige -- humagen-mcp --tools research --searxng-url http://localhost:8080
+claude mcp add humagen -- humagen-mcp --tools research --searxng-url http://localhost:8080
 ```
 
 Over HTTP:
 
 ```bash
-claude mcp add --transport http saige http://127.0.0.1:8765/mcp --header "Authorization: Bearer $SAIGE_MCP_TOKEN"
+claude mcp add --transport http humagen http://127.0.0.1:8765/mcp --header "Authorization: Bearer $SAIGE_MCP_TOKEN"
 ```
 
 Or add to your project's `.mcp.json`:
@@ -180,7 +184,7 @@ Or add to your project's `.mcp.json`:
 ```json
 {
   "mcpServers": {
-    "saige": {
+    "humagen": {
       "command": "humagen-mcp",
       "args": ["--tools", "research", "--searxng-url", "http://localhost:8080"]
     }
@@ -193,7 +197,7 @@ Or add to your project's `.mcp.json`:
 Add to `~/.codex/config.toml`:
 
 ```toml
-[mcp_servers.saige]
+[mcp_servers.humagen]
 command = "humagen-mcp"
 args = ["--tools", "research", "--searxng-url", "http://localhost:8080"]
 ```
@@ -205,7 +209,7 @@ Add to `~/.gemini/settings.json`:
 ```json
 {
   "mcpServers": {
-    "saige": {
+    "humagen": {
       "command": "humagen-mcp",
       "args": ["--tools", "research", "--searxng-url", "http://localhost:8080"]
     }
@@ -216,5 +220,5 @@ Add to `~/.gemini/settings.json`:
 ## Related
 
 - [MCP client](../../docs/guides/mcp-client.md): connecting a humagen agent to other MCP servers
-- [`saige` CLI](../saige/README.md): interactive chat and standalone RAG/KG operations
+- [`humagen` CLI](../humagen/README.md): interactive chat and standalone RAG/KG operations
 - [Root README](../../README.md): project overview and installation

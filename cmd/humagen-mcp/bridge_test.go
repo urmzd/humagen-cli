@@ -11,8 +11,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/urmzd/humagen-cli/cmd/internal/approvals"
-	agenttypes "github.com/urmzd/saige/agent/types"
-	"github.com/urmzd/saige/tools/research"
+	agenttypes "github.com/urmzd/humagen-sdk/agent/types"
+	"github.com/urmzd/humagen-sdk/tools/research"
 )
 
 // storeTool stands in for a mutating tool such as store_knowledge.

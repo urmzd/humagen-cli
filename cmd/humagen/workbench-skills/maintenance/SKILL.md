@@ -1,6 +1,6 @@
 ---
 name: maintenance
-description: Check and update the Saige installation.
+description: Check and update the Humagen installation.
 ---
 
 Use `/version` to check the installed version. Read `/update --help` before replacing the running binary.

@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	"github.com/urmzd/humagen-cli/internal/must"
-	"github.com/urmzd/saige/agent/batch"
-	"github.com/urmzd/saige/agent/types"
-	"github.com/urmzd/saige/eval/harness"
+	"github.com/urmzd/humagen-sdk/agent/batch"
+	"github.com/urmzd/humagen-sdk/agent/types"
+	"github.com/urmzd/humagen-sdk/eval/harness"
 )
 
 type nopProvider struct{}

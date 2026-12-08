@@ -19,11 +19,11 @@ import (
 
 	"github.com/urmzd/humagen-cli/cmd/internal/agenthost"
 	"github.com/urmzd/humagen-cli/internal/must"
-	agentsdk "github.com/urmzd/saige/agent"
-	"github.com/urmzd/saige/agent/agenttest"
-	"github.com/urmzd/saige/agent/definition/bind"
-	"github.com/urmzd/saige/agent/tree"
-	"github.com/urmzd/saige/agent/types"
+	agentsdk "github.com/urmzd/humagen-sdk/agent"
+	"github.com/urmzd/humagen-sdk/agent/agenttest"
+	"github.com/urmzd/humagen-sdk/agent/definition/bind"
+	"github.com/urmzd/humagen-sdk/agent/tree"
+	"github.com/urmzd/humagen-sdk/agent/types"
 )
 
 // acpTestClient is an ACP client that records updates and answers

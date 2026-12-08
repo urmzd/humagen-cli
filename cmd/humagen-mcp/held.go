@@ -12,8 +12,8 @@ import (
 
 	"github.com/urmzd/humagen-cli/cmd/internal/agenthost"
 	"github.com/urmzd/humagen-cli/cmd/internal/approvals"
-	agentsdk "github.com/urmzd/saige/agent"
-	agenttypes "github.com/urmzd/saige/agent/types"
+	agentsdk "github.com/urmzd/humagen-sdk/agent"
+	agenttypes "github.com/urmzd/humagen-sdk/agent/types"
 )
 
 // resumeSuffix names the resume tool after the agent tool.

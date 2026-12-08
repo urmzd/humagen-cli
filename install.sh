@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install the latest humagen release.
 #
-#   curl -fsSL https://raw.githubusercontent.com/urmzd/humagen-cli/main/install.sh | bash
+#   bash install.sh
 #
 # Environment:
 #   BIN          binary to install: humagen (default) or humagen-mcp
@@ -53,10 +53,6 @@ if [ "${DRY_RUN:-}" = "1" ]; then
 fi
 
 # Check dependencies
-if ! command -v curl >/dev/null 2>&1; then
-  echo "Error: curl is required but not installed." >&2
-  exit 1
-fi
 if command -v sha256sum >/dev/null 2>&1; then
   SHA256="sha256sum"
 elif command -v shasum >/dev/null 2>&1; then
@@ -66,10 +62,19 @@ else
   exit 1
 fi
 
-# Fetch latest release tag
-echo "Fetching latest release..."
-RELEASE_JSON="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest")"
-TAG="$(echo "$RELEASE_JSON" | grep '"tag_name"' | head -1 | sed 's/.*: *"//;s/".*//')"
+# GitHub CLI authentication gives private repository members access to releases.
+if command -v gh >/dev/null 2>&1 && gh auth status --hostname github.com >/dev/null 2>&1; then
+  downloader=gh
+  TAG="$(gh release view --repo "$REPO" --json tagName --jq .tagName)"
+else
+  if ! command -v curl >/dev/null 2>&1; then
+    echo "Error: Install the GitHub CLI or curl to download a release." >&2
+    exit 1
+  fi
+  downloader=curl
+  RELEASE_JSON="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest")"
+  TAG="$(echo "$RELEASE_JSON" | grep '"tag_name"' | head -1 | sed 's/.*: *"//;s/".*//')"
+fi
 
 if [ -z "$TAG" ]; then
   echo "Error: Could not determine latest release tag." >&2
@@ -82,10 +87,15 @@ echo "Latest release: $TAG"
 TMPDIR_INSTALL="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR_INSTALL"' EXIT
 
-BASE_URL="https://github.com/$REPO/releases/download/$TAG"
-echo "Downloading $BASE_URL/$ASSET_NAME..."
-curl -fsSL -o "$TMPDIR_INSTALL/$ASSET_NAME" "$BASE_URL/$ASSET_NAME"
-curl -fsSL -o "$TMPDIR_INSTALL/SHA256SUMS" "$BASE_URL/SHA256SUMS"
+echo "Downloading $ASSET_NAME..."
+if [ "$downloader" = gh ]; then
+  gh release download "$TAG" --repo "$REPO" --dir "$TMPDIR_INSTALL" \
+    --pattern "$ASSET_NAME" --pattern SHA256SUMS
+else
+  BASE_URL="https://github.com/$REPO/releases/download/$TAG"
+  curl -fsSL -o "$TMPDIR_INSTALL/$ASSET_NAME" "$BASE_URL/$ASSET_NAME"
+  curl -fsSL -o "$TMPDIR_INSTALL/SHA256SUMS" "$BASE_URL/SHA256SUMS"
+fi
 
 EXPECTED="$(awk -v name="$ASSET_NAME" '$2 == name || $2 == "*" name { print $1; exit }' "$TMPDIR_INSTALL/SHA256SUMS")"
 if [ -z "$EXPECTED" ]; then

@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/urmzd/humagen-cli/cmd/internal/approvals"
-	saigemcp "github.com/urmzd/saige/agent/mcp"
-	agenttypes "github.com/urmzd/saige/agent/types"
+	saigemcp "github.com/urmzd/humagen-sdk/agent/mcp"
+	agenttypes "github.com/urmzd/humagen-sdk/agent/types"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )

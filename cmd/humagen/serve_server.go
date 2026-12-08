@@ -18,10 +18,10 @@ import (
 	"time"
 
 	"github.com/urmzd/humagen-cli/cmd/internal/agenthost"
-	agentsdk "github.com/urmzd/saige/agent"
-	"github.com/urmzd/saige/agent/agui"
-	"github.com/urmzd/saige/agent/tree"
-	"github.com/urmzd/saige/agent/types"
+	agentsdk "github.com/urmzd/humagen-sdk/agent"
+	"github.com/urmzd/humagen-sdk/agent/agui"
+	"github.com/urmzd/humagen-sdk/agent/tree"
+	"github.com/urmzd/humagen-sdk/agent/types"
 )
 
 // serveOptions configures the HTTP server behind humagen serve.

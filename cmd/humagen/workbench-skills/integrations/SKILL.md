@@ -1,6 +1,6 @@
 ---
 name: integrations
-description: Connect an external harness or start a Saige server.
+description: Connect an external harness or start the Humagen server.
 ---
 
 Use `/export HARNESS --agent NAME --dry-run` or `/import --dry-run` to preview configuration changes.

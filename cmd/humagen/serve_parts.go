@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/urmzd/humagen-cli/cmd/internal/agenthost"
-	"github.com/urmzd/saige/agent/types"
+	"github.com/urmzd/humagen-sdk/agent/types"
 )
 
 // headerWireVersion names the wire version an event stream is written in.
