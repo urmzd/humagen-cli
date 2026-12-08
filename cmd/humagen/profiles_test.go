@@ -128,3 +128,21 @@ func TestProfileRunDelegates(t *testing.T) {
 		t.Fatalf("run: %d %s", code, out)
 	}
 }
+
+func TestProfileInitCreatesAValidProfileOnce(t *testing.T) {
+	_, project := agentsSandbox(t)
+	dir := filepath.Join(project, "agents")
+	writeFile(t, filepath.Join(dir, "coordinator.agent.md"), definitionFile("coordinator", "1.0.0", "", "Lead."))
+	file := filepath.Join(project, "triage.saige.yml")
+	args := []string{"profile", "init", file, "--agent", "coordinator@1.0.0", "--entrypoint", "triage"}
+
+	if code, out := runCLI(t, args...); code != 0 {
+		t.Fatalf("init: %d %s", code, out)
+	}
+	if code, out := runCLI(t, "profile", "validate", file, "--agents-dir", dir); code != 0 || !strings.Contains(out, "triage -> coordinator@1.0.0") {
+		t.Fatalf("validate: %d %s", code, out)
+	}
+	if code, out := runCLI(t, args...); code == 0 || !strings.Contains(out, "file exists") {
+		t.Fatalf("second init: %d %s", code, out)
+	}
+}

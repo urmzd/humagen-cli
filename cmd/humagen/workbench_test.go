@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -82,5 +83,68 @@ func TestWorkbenchQuotingAndPipedHelp(t *testing.T) {
 	code, output := runCLI(t)
 	if code != 0 || !strings.Contains(output, "Available Commands:") {
 		t.Fatalf("non-terminal root = %d, %q", code, output)
+	}
+}
+
+func TestWorkbenchSelectsVersionedHarnessEntryPoints(t *testing.T) {
+	ctx := context.Background()
+	_, project := agentsSandbox(t)
+	t.Chdir(project)
+	dir := filepath.Join(project, "agents")
+	writeFile(t, filepath.Join(dir, "coordinator.agent.md"), definitionFile("coordinator", "1.0.0", "", "Lead."))
+	writeFile(t, filepath.Join(dir, "specialist.agent.md"), definitionFile("specialist", "1.0.0", "", "Review."))
+	file := writeFile(t, filepath.Join(project, "review.saige.yml"),
+		strings.Replace(cliProfile, "  review: {agent: lead}", "  review: {agent: lead}\n  inspect: {agent: reviewer}", 1))
+
+	catalog, err := skills.NewCatalog(ctx, []skills.SkillSource{
+		skills.NewFSSource("test", workbenchSkills, "workbench-skills"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := newRootCmd(ctx)
+	cmd.SetContext(ctx)
+	if err := cmd.PersistentFlags().Set("agents-dir", dir); err != nil {
+		t.Fatal(err)
+	}
+	var next workbenchProfile
+	menu := terminalWorkbench{
+		root: describeWorkbenchCommand(cmd), catalog: catalog, profiles: &workbenchProfiles{cmd: cmd},
+		switchProfile: func(selection workbenchProfile) { next = selection },
+	}
+	for _, tc := range []struct{ input, completion string }{
+		{"/profile r", "/profile review "},
+		{"/profile review i", "/profile review inspect "},
+		{"/profile init --ag", "/profile init --agent "},
+	} {
+		if !slices.ContainsFunc(menu.suggest(tc.input), func(hint tui.CommandHint) bool {
+			return hint.Input == tc.completion
+		}) {
+			t.Errorf("%q did not suggest %q", tc.input, tc.completion)
+		}
+	}
+	if _, err := menu.resolve("/profile review"); err == nil || !strings.Contains(err.Error(), "inspect, review") {
+		t.Fatalf("expected entry point choices, got %v", err)
+	}
+	if _, err := menu.resolve("/profile review inspect"); err != nil {
+		t.Fatal(err)
+	}
+	if cleanPath(next.path) != cleanPath(file) || next.digest == "" || next.label() != "review@0.1.0/inspect" {
+		t.Fatalf("selected %+v", next)
+	}
+	writeFile(t, file, cliProfile)
+	if _, _, err := menu.profiles.open(ctx, next); err == nil || !strings.Contains(err.Error(), "select it again") {
+		t.Fatalf("expected a changed harness to require selection, got %v", err)
+	}
+	menu.active = next
+	if command, err := menu.resolve("/profile guide"); err != nil || !strings.Contains(command.Output, "/profile init") {
+		t.Fatalf("profile guide = %+v, %v", command, err)
+	}
+	if command, err := menu.resolve("/profile validate review.saige.yml"); err != nil || command.Run == nil {
+		t.Fatalf("profile validate = %+v, %v", command, err)
+	}
+	if _, err := menu.resolve("/profile default"); err != nil || next.path != "" {
+		t.Fatalf("default profile = %+v, %v", next, err)
 	}
 }
