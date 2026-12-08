@@ -11,9 +11,9 @@ import (
 	"unicode"
 
 	"github.com/spf13/cobra"
-	"github.com/urmzd/saige/agent"
-	"github.com/urmzd/saige/agent/definition"
-	"github.com/urmzd/saige/agent/tui"
+	"github.com/urmzd/humagen-sdk/agent"
+	"github.com/urmzd/humagen-sdk/agent/definition"
+	"github.com/urmzd/humagen-sdk/agent/tui"
 )
 
 type workbenchProfile struct {

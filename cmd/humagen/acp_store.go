@@ -16,9 +16,9 @@ import (
 	"github.com/coder/acp-go-sdk"
 
 	"github.com/urmzd/humagen-cli/cmd/internal/agenthost"
-	"github.com/urmzd/saige/agent/definition/bind"
-	"github.com/urmzd/saige/agent/tree"
-	"github.com/urmzd/saige/agent/types"
+	"github.com/urmzd/humagen-sdk/agent/definition/bind"
+	"github.com/urmzd/humagen-sdk/agent/tree"
+	"github.com/urmzd/humagen-sdk/agent/types"
 )
 
 // acpSessionIDRE matches the IDs humagen acp gives sessions, so a stored

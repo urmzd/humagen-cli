@@ -14,8 +14,8 @@ import (
 	"github.com/urmzd/humagen-cli/cmd/internal/agenthost"
 	"github.com/urmzd/humagen-cli/cmd/internal/approvals"
 	"github.com/urmzd/humagen-cli/internal/must"
-	"github.com/urmzd/saige/agent/agenttest"
-	agenttypes "github.com/urmzd/saige/agent/types"
+	"github.com/urmzd/humagen-sdk/agent/agenttest"
+	agenttypes "github.com/urmzd/humagen-sdk/agent/types"
 )
 
 // heldSession serves at with held approvals in a temporary store, to a

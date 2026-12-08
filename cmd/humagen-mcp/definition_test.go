@@ -11,9 +11,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/urmzd/humagen-cli/internal/must"
-	agentsdk "github.com/urmzd/saige/agent"
-	"github.com/urmzd/saige/agent/agenttest"
-	agenttypes "github.com/urmzd/saige/agent/types"
+	agentsdk "github.com/urmzd/humagen-sdk/agent"
+	"github.com/urmzd/humagen-sdk/agent/agenttest"
+	agenttypes "github.com/urmzd/humagen-sdk/agent/types"
 )
 
 func writeDefinition(t *testing.T, dir, name, extra string) {

@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"github.com/urmzd/humagen-cli/internal/must"
-	agentsdk "github.com/urmzd/saige/agent"
-	"github.com/urmzd/saige/agent/agenttest"
-	"github.com/urmzd/saige/agent/tui"
-	"github.com/urmzd/saige/agent/types"
+	agentsdk "github.com/urmzd/humagen-sdk/agent"
+	"github.com/urmzd/humagen-sdk/agent/agenttest"
+	"github.com/urmzd/humagen-sdk/agent/tui"
+	"github.com/urmzd/humagen-sdk/agent/types"
 )
 
 func TestRunAskResolvesMarkers(t *testing.T) {
