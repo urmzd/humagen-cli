@@ -1,16 +1,27 @@
 # Humagen CLI
 
-Humagen is a local terminal workbench for agent harnesses. A harness defines its agents, entry points, delegation, and execution policy. The CLI uses the Humagen SDK for the runtime.
+Run, inspect, and evaluate agent harnesses from your terminal. A harness defines its agents, entry points, delegation, and execution policy.
 
-[Humagen platform](https://github.com/urmzd/humagen) · [Humagen SDK](https://github.com/urmzd/humagen-sdk)
+[Command guide](cmd/humagen/README.md) · [Releases](https://github.com/urmzd/humagen-cli/releases) · [CI](https://github.com/urmzd/humagen-cli/actions/workflows/ci.yml) · [License](LICENSE)
 
-## Run from source
+## Install from source
 
 ```sh
-go run ./cmd/humagen
-go run ./cmd/humagen profile validate examples/agents/review.saige.yml --agents-dir examples/agents
+make install
+humagen
 ```
 
-Type `/` in the terminal to browse commands and skills. Type `/profile ` to find harness profiles in the working directory. Direct commands also work without the terminal UI. Build `./cmd/humagen-mcp` to expose a harness as an MCP tool.
+`make install` installs `humagen` and `humagen-mcp` into your Go binary directory. Run `bash install.sh` to install a published binary with checksum verification. For a private repository, sign in with `gh auth login` first.
 
-See the [command guide](cmd/humagen/README.md) for examples. This CLI was extracted from [SDK commit 394c48d](https://github.com/urmzd/humagen-sdk/commit/394c48d6a390f07cb65fe2c809e34f4d98d09200).
+## Use the workbench
+
+- Type `/` to browse commands and skills.
+- Type `/profile ` to find harness profiles in the current directory.
+- Run `humagen --help` to use direct commands from scripts or pipes.
+- Run `humagen-mcp` to expose a harness as an MCP tool. See the [MCP guide](cmd/humagen-mcp/README.md).
+
+![The Humagen workbench lists harness profiles and profile commands](showcase/workbench-profiles/after-wide.png)
+
+## Develop
+
+Run `make check` to check formatting, run `go vet`, test with the race detector, and build both binaries. The [Humagen SDK](https://github.com/urmzd/humagen-sdk) supplies the runtime. The [Humagen platform](https://github.com/urmzd/humagen) supplies the shared workspace.
