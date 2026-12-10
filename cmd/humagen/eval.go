@@ -41,6 +41,7 @@ func newEvalCmd(ctx context.Context) *cobra.Command {
 		newEvalCompareCmd(),
 		newEvalScorersCmd(),
 		newEvalOnlineCmd(ctx),
+		newTraceCmd(),
 	)
 
 	return cmd
