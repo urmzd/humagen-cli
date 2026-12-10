@@ -20,4 +20,12 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Check SDK dependency direction
+        shell: bash
+        run: |
+          set -o pipefail
+          go list -m -f '{{.Path}}{{with .Replace}} {{.Path}}{{end}}' all |
+            awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^github[.]com\/urmzd\/humagen(\/|$)/) {
+              print "Forbidden application dependency: " $i > "/dev/stderr"; exit 1
+            } }'
       - run: make check
