@@ -306,3 +306,17 @@ Without `--preset`, `--model` or `--provider`, the CLI runs one vendor: the firs
 - [`humagen-mcp`](../saige-mcp/README.md): expose saige tools to Claude Code, Codex, and other MCP clients
 - [`agent`](https://github.com/urmzd/humagen-sdk/tree/main/agent/README.md): the agent runtime
 - [Root README](../../README.md): project overview and installation
+
+### Recorded eval cases
+
+Import one run's journal as a JSON array of event envelopes. Each command writes JSON to standard output.
+
+```sh
+humagen evals trace import journal.json --run run-1 --case lookup --input 'Find the ticket' > case.json
+humagen evals trace history case.json 2
+humagen evals trace fork case.json 2 --result 'Ticket closed' > branch.json
+humagen --provider ollama evals trace run branch.json
+```
+
+Call numbers start at one. History at zero shows the initial observation. State contains only keys with recorded effects.
+A fork presents the edited tool history to the selected model. Later recorded outcomes remain available for matching tool calls.
