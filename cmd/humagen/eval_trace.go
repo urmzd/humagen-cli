@@ -1,31 +1,49 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
+	"strings"
+	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/urmzd/humagen-sdk/agent/types"
+	"github.com/urmzd/humagen-sdk/eval"
 	evaltrace "github.com/urmzd/humagen-sdk/eval/trace"
 	"github.com/urmzd/humagen-sdk/orchestration/event"
+	orchturn "github.com/urmzd/humagen-sdk/orchestration/turn"
 )
 
-// All commands write JSON to stdout. A fork never overwrites the source case.
+// The trace commands write a summary for people by default and JSON with
+// --format json. A case file is the JSON form. Invalid input exits 2; a
+// failed check exits 1. A fork never overwrites the source case.
 func newTraceCmd() *cobra.Command {
 	root := &cobra.Command{Use: "trace", Short: "Import, inspect, fork, and run recorded eval cases"}
 	var run, id, input string
 	imp := &cobra.Command{Use: "import JOURNAL", Short: "Convert a JSON array of run events into a case", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		var events []event.Envelope
 		if err := readTraceJSON(args[0], &events); err != nil {
-			return err
+			return invalidInput(err)
+		}
+		if err := refuseRetrievalJournal(run, events); err != nil {
+			return invalidInput(err)
 		}
 		c, err := evaltrace.Capture(run, id, input, nil, nil, events)
 		if err != nil {
-			return err
+			return invalidInput(err)
 		}
-		return json.NewEncoder(cmd.OutOrStdout()).Encode(c)
+		return writeTraceCase(cmd, c)
 	}}
 	imp.Flags().StringVar(&run, "run", "", "Source run ID")
 	imp.Flags().StringVar(&id, "case", "", "Case ID")
@@ -36,41 +54,44 @@ func newTraceCmd() *cobra.Command {
 	history := &cobra.Command{Use: "history CASE [CALL_COUNT]", Short: "Show ordered tool evidence and state after the selected call", Args: cobra.RangeArgs(1, 2), RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := readRecordedCase(args[0])
 		if err != nil {
-			return err
+			return invalidInput(err)
 		}
 		at := len(c.Trace.Tools)
 		if len(args) == 2 {
-			at, err = strconv.Atoi(args[1])
-			if err != nil {
-				return err
+			if at, err = callNumber(args[1]); err != nil {
+				return invalidInput(err)
 			}
 		}
 		snapshot, err := c.Trace.History(at)
 		if err != nil {
-			return err
+			return invalidInput(err)
 		}
-		return json.NewEncoder(cmd.OutOrStdout()).Encode(snapshot)
+		w := cmd.OutOrStdout()
+		if persistentFlagVars.isJSON() {
+			return json.NewEncoder(w).Encode(snapshot)
+		}
+		return printTraceHistory(w, at, len(c.Trace.Tools), snapshot)
 	}}
 	var result, failure string
 	fork := &cobra.Command{Use: "fork CASE CALL", Short: "Emit a separate case with an edited tool outcome", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := readRecordedCase(args[0])
 		if err != nil {
-			return err
+			return invalidInput(err)
 		}
-		at, err := strconv.Atoi(args[1])
+		at, err := callNumber(args[1])
 		if err != nil {
-			return err
+			return invalidInput(err)
 		}
 		branch, err := c.Fork(at, result, failure)
 		if err != nil {
-			return err
+			return invalidInput(err)
 		}
-		return json.NewEncoder(cmd.OutOrStdout()).Encode(branch)
+		return writeTraceCase(cmd, branch)
 	}}
 	fork.Flags().StringVar(&result, "result", "", "Replacement tool result")
 	_ = fork.MarkFlagRequired("result")
 	fork.Flags().StringVar(&failure, "error", "", "Replacement tool error")
-	replay := &cobra.Command{Use: "run CASE", Short: "Run a case using the selected model and recorded tools", Args: cobra.ExactArgs(1), RunE: runRecordedCase}
+	replay := &cobra.Command{Use: "run CASE", Short: "Run a case using the selected model and recorded tools, then apply its checks", Args: cobra.ExactArgs(1), RunE: runRecordedCase}
 	root.AddCommand(imp, history, fork, replay)
 	return root
 }
@@ -94,18 +115,314 @@ func readRecordedCase(path string) (evaltrace.Case, error) {
 	return c, c.Trace.Validate()
 }
 
+func callNumber(arg string) (int, error) {
+	n, err := strconv.Atoi(arg)
+	if err != nil {
+		return 0, fmt.Errorf("call %q is not a number", arg)
+	}
+	return n, nil
+}
+
+// refuseRetrievalJournal refuses a run that was given retrieved passages or
+// loaded context. A journal records that this happened, not the exact context
+// the model saw, so a case built from it would replay without that context.
+// The hosted platform refuses the same run.
+func refuseRetrievalJournal(run string, events []event.Envelope) error {
+	for _, e := range events {
+		used := e.Type == event.TypeCitation || e.Type == event.TypeContextLoaded
+		if d, ok := e.Data.(event.MessageDelta); ok && d.Kind == types.WireCitation {
+			used = true
+		}
+		if used {
+			return fmt.Errorf("run %s used retrieval (a %s event): exact recorded retrieval context is unavailable in a journal, so the case would replay without it", run, e.Type)
+		}
+	}
+	return nil
+}
+
+// requireRecordedRetrieval refuses a case that needs retrieval context it
+// does not carry, and a carried context that does not belong to the case.
+func requireRecordedRetrieval(c evaltrace.Case) error {
+	if len(c.Expect) > 0 && c.Trace.Retrieval == nil {
+		return fmt.Errorf("case %s expects retrieved documents but carries no recorded retrieval context, so it would run without it", c.ID)
+	}
+	if _, _, err := c.ReplayRetrieval(nil); err != nil {
+		return fmt.Errorf("case %s cannot replay its recorded retrieval context: %w", c.ID, err)
+	}
+	return nil
+}
+
+func writeTraceCase(cmd *cobra.Command, c evaltrace.Case) error {
+	w := cmd.OutOrStdout()
+	if persistentFlagVars.isJSON() {
+		return json.NewEncoder(w).Encode(c)
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintf(tw, "case\t%s\n", c.ID)
+	fmt.Fprintf(tw, "run\t%s\n", c.Trace.Run)
+	fmt.Fprintf(tw, "input\t%s\n", traceLine(c.Input))
+	fmt.Fprintf(tw, "checks\t%d\n", len(c.Checks))
+	if len(c.Trace.Fixtures) > 0 {
+		fmt.Fprintf(tw, "later outcomes\t%d\n", len(c.Trace.Fixtures))
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	if err := printTraceCalls(w, c.Trace.Tools); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintln(cmd.ErrOrStderr(), "this is a summary: pass --format json to write the case file")
+	return err
+}
+
+func printTraceHistory(w io.Writer, at, total int, s evaltrace.Snapshot) error {
+	fmt.Fprintf(w, "after call %d of %d\n", at, total)
+	if err := printTraceCalls(w, s.Calls); err != nil {
+		return err
+	}
+	if len(s.State) > 0 {
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "STATE\tVALUE")
+		for _, key := range slices.Sorted(maps.Keys(s.State)) {
+			fmt.Fprintf(tw, "%s\t%s\n", key, traceJSON(s.State[key]))
+		}
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+	}
+	names := make([]string, len(s.Definitions))
+	for i, d := range s.Definitions {
+		names[i] = d.Name
+	}
+	_, err := fmt.Fprintf(w, "tools: %s\n", strings.Join(names, ", "))
+	return err
+}
+
+func printTraceCalls(w io.Writer, calls []evaltrace.ToolResult) error {
+	if len(calls) == 0 {
+		_, err := fmt.Fprintln(w, "no calls")
+		return err
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "CALL\tTOOL\tARGUMENTS\tOUTCOME")
+	for i, call := range calls {
+		outcome := call.Result
+		if call.Error != "" {
+			outcome = "error: " + call.Error
+		}
+		outcome = traceLine(outcome)
+		if call.Synthetic {
+			outcome += " (edited)"
+		}
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\n", i+1, call.Name, traceJSON(call.Arguments), outcome)
+	}
+	return tw.Flush()
+}
+
+// traceJSON shows a JSON value compactly in one table cell.
+func traceJSON(raw json.RawMessage) string {
+	var buf bytes.Buffer
+	if json.Compact(&buf, raw) == nil {
+		raw = buf.Bytes()
+	}
+	return traceLine(string(raw))
+}
+
+// traceLine shortens s to one line for a table cell.
+func traceLine(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > 80 {
+		return string(r[:79]) + "…"
+	}
+	return s
+}
+
+// recordedCaseProvider resolves the model a case runs on. Tests replace it.
+var recordedCaseProvider = func(ctx context.Context) (types.Provider, error) {
+	return resolveProvider(ctx, persistentFlagVars, false)
+}
+
+// traceVerdict is one check's result on the answer.
+type traceVerdict struct {
+	Kind   evaltrace.CheckKind `json:"kind"`
+	Value  string              `json:"value"`
+	Passed bool                `json:"passed"`
+	Reason string              `json:"reason,omitempty"`
+}
+
+// traceReport is the answer and how it did against the case's checks.
+type traceReport struct {
+	Case string `json:"case"`
+	orchturn.Result
+	DurationMs int64          `json:"duration_ms"`
+	Passed     bool           `json:"passed"`
+	Checks     []traceVerdict `json:"checks"`
+}
+
 func runRecordedCase(cmd *cobra.Command, args []string) error {
 	c, err := readRecordedCase(args[0])
 	if err != nil {
-		return err
+		return invalidInput(err)
 	}
-	provider, err := resolveProvider(cmd.Context(), persistentFlagVars, false)
+	if err := requireRecordedRetrieval(c); err != nil {
+		return invalidInput(err)
+	}
+	scorers, err := traceScorers(c.Checks)
+	if err != nil {
+		return invalidInput(err)
+	}
+	provider, err := recordedCaseProvider(cmd.Context())
 	if err != nil {
 		return err
 	}
+	start := time.Now()
 	out, err := c.Run(cmd.Context(), provider, *persistentFlagVars.system)
+	took := time.Since(start)
 	if err != nil {
+		if errors.Is(err, evaltrace.ErrInvalid) {
+			return invalidInput(err)
+		}
 		return err
 	}
-	return json.NewEncoder(cmd.OutOrStdout()).Encode(out)
+	rep := traceReport{Case: c.ID, Result: out, DurationMs: took.Milliseconds(), Checks: scoreTraceAnswer(cmd.Context(), c, scorers, out.Text, took)}
+	failed := 0
+	for _, v := range rep.Checks {
+		if !v.Passed {
+			failed++
+		}
+	}
+	rep.Passed = failed == 0
+	if err := printTraceReport(cmd.OutOrStdout(), rep); err != nil {
+		return err
+	}
+	if failed > 0 {
+		return exitError{code: 1, err: fmt.Errorf("case %s: %d of %d checks failed", c.ID, failed, len(rep.Checks))}
+	}
+	return nil
+}
+
+func printTraceReport(w io.Writer, rep traceReport) error {
+	if persistentFlagVars.isJSON() {
+		return json.NewEncoder(w).Encode(rep)
+	}
+	status := "passed"
+	if !rep.Passed {
+		status = "failed"
+	}
+	fmt.Fprintf(w, "case %s: %s, %d checks, %dms\n\n%s\n\n", rep.Case, status, len(rep.Checks), rep.DurationMs, strings.TrimSpace(rep.Text))
+	if len(rep.Checks) == 0 {
+		_, err := fmt.Fprintln(w, "the case has no checks")
+		return err
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "RESULT\tCHECK\tREASON")
+	for _, v := range rep.Checks {
+		result := "pass"
+		if !v.Passed {
+			result = "FAIL"
+		}
+		fmt.Fprintf(tw, "%s\t%s: %s\t%s\n", result, v.Kind, traceLine(v.Value), v.Reason)
+	}
+	return tw.Flush()
+}
+
+// traceScorers builds one SDK check scorer per case check, in order. A check
+// that cannot be built is invalid input, found before any model call.
+func traceScorers(checks []evaltrace.Check) ([]eval.Scorer, error) {
+	out := make([]eval.Scorer, len(checks))
+	for i, c := range checks {
+		s, err := traceScorer(c)
+		if err != nil {
+			return nil, fmt.Errorf("check %d: %w", i+1, err)
+		}
+		out[i] = s
+	}
+	return out, nil
+}
+
+// traceScorer carries out one check with the SDK's check scorers, as the
+// hosted platform does. Text checks read the answer with eval.OutputText.
+func traceScorer(c evaltrace.Check) (eval.Scorer, error) {
+	if c.Value == "" {
+		return nil, fmt.Errorf("a %q check needs a value", c.Kind)
+	}
+	name := string(c.Kind) + ": " + c.Value
+	text := func(pred func(answer string) (bool, string)) eval.Scorer {
+		return eval.NewCheckScorer(name, func(_ context.Context, obs eval.Observation) (bool, string, error) {
+			ok, reason := pred(eval.OutputText(obs))
+			return ok, reason, nil
+		})
+	}
+	switch c.Kind {
+	case evaltrace.Contains:
+		want := strings.ToLower(c.Value)
+		return text(func(answer string) (bool, string) {
+			if strings.Contains(strings.ToLower(answer), want) {
+				return true, ""
+			}
+			return false, "the answer does not contain it"
+		}), nil
+	case evaltrace.NotContains:
+		bad := strings.ToLower(c.Value)
+		return text(func(answer string) (bool, string) {
+			if strings.Contains(strings.ToLower(answer), bad) {
+				return false, "the answer contains it"
+			}
+			return true, ""
+		}), nil
+	case evaltrace.Equals:
+		return text(func(answer string) (bool, string) {
+			if strings.TrimSpace(answer) == strings.TrimSpace(c.Value) {
+				return true, ""
+			}
+			return false, "the answer is different"
+		}), nil
+	case evaltrace.Matches:
+		re, err := regexp.Compile(c.Value)
+		if err != nil {
+			return nil, fmt.Errorf("%q is not a regular expression: %v", c.Value, err)
+		}
+		return text(func(answer string) (bool, string) {
+			if re.MatchString(answer) {
+				return true, ""
+			}
+			return false, "the answer does not match"
+		}), nil
+	case evaltrace.Within:
+		ms, err := strconv.ParseInt(c.Value, 10, 64)
+		if err != nil || ms <= 0 {
+			return nil, fmt.Errorf("a within_ms check needs a number of milliseconds above zero")
+		}
+		return eval.Named(eval.RespondsWithinScorer(time.Duration(ms)*time.Millisecond), name), nil
+	}
+	return nil, fmt.Errorf("unknown check %q", c.Kind)
+}
+
+// scoreTraceAnswer applies every check to the answer. A check that errors or
+// declines the answer fails: a check never passes by going missing.
+func scoreTraceAnswer(ctx context.Context, c evaltrace.Case, scorers []eval.Scorer, answer string, took time.Duration) []traceVerdict {
+	in, _ := json.Marshal(c.Input)
+	out, _ := json.Marshal(answer)
+	// A run faster than a millisecond is recorded as one, so a time check
+	// has a time to judge.
+	obs := eval.Observation{ID: c.ID, Input: in, Output: out, Timing: eval.ObservationTiming{TotalMs: max(took.Milliseconds(), 1)}}
+	verdicts := make([]traceVerdict, len(scorers))
+	for i, s := range scorers {
+		v := traceVerdict{Kind: c.Checks[i].Kind, Value: c.Checks[i].Value}
+		score, err := s.Score(ctx, obs)
+		switch {
+		case err != nil:
+			v.Reason = err.Error()
+		case score.Name == "":
+			v.Reason = "the check did not apply to the answer"
+		default:
+			v.Passed = score.Error == "" && score.Value >= 1
+			v.Reason = score.Reason
+			if score.Error != "" {
+				v.Reason = score.Error
+			}
+		}
+		verdicts[i] = v
+	}
+	return verdicts
 }

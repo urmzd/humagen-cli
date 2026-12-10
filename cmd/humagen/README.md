@@ -309,14 +309,16 @@ Without `--preset`, `--model` or `--provider`, the CLI runs one vendor: the firs
 
 ### Recorded eval cases
 
-Import one run's journal as a JSON array of event envelopes. Each command writes JSON to standard output.
+Import one run's journal as a JSON array of event envelopes. Each command writes a summary to standard output. `--format json` writes JSON, and a case file is that JSON.
 
 ```sh
-humagen evals trace import journal.json --run run-1 --case lookup --input 'Find the ticket' > case.json
+humagen --format json evals trace import journal.json --run run-1 --case lookup --input 'Find the ticket' > case.json
 humagen evals trace history case.json 2
-humagen evals trace fork case.json 2 --result 'Ticket closed' > branch.json
+humagen --format json evals trace fork case.json 2 --result 'Ticket closed' > branch.json
 humagen --provider ollama evals trace run branch.json
 ```
 
 Call numbers start at one. History at zero shows the initial observation. State contains only keys with recorded effects.
 A fork presents the edited tool history to the selected model. Later recorded outcomes remain available for matching tool calls.
+`import` refuses a run that used retrieval, shown by a citation or loaded-context event. A journal does not hold the exact context, so the case cannot replay it. `run` refuses a case that needs retrieval context it does not carry.
+`run` applies the case's checks to the answer and reports each check. It exits 1 when a check fails and 2 on invalid input.
