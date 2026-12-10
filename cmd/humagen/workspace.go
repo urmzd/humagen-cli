@@ -4,9 +4,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"runtime"
+	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -45,17 +52,18 @@ func stopLocalServer(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// harnessFlag names an explicitly set flag that only the terminal workbench
-// and the harness commands read, so a bare humagen can refuse it.
-func harnessFlag(cmd *cobra.Command) string {
-	name := ""
+// workbenchOnlyFlags names the explicitly set flags that only the terminal
+// workbench and the harness commands read, so a bare humagen can refuse them.
+func workbenchOnlyFlags(cmd *cobra.Command) []string {
+	var names []string
 	cmd.Flags().Visit(func(f *pflag.Flag) {
-		if name == "" && f.Name != "no-browser" && f.Name != "format" {
-			name = f.Name
+		if f.Name != "no-browser" && f.Name != "format" {
+			names = append(names, "--"+f.Name)
 		}
 	})
-	return name
+	return names
 }
+
 func newConfigureCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "configure", Short: "Open or update settings for the selected workspace", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return workspaceCommand(cmd, "configure") }}
 	cmd.Flags().Bool("show", false, "Write the current settings as JSON")
@@ -65,96 +73,229 @@ func newConfigureCmd() *cobra.Command {
 	return cmd
 }
 
-func selectedServer(cmd *cobra.Command, autoStart bool) (*platformclient.Client, string, serverTarget, platformclient.Status, error) {
+// selection is the selected context's server and what its readiness probe said.
+type selection struct {
+	client *platformclient.Client
+	name   string
+	target serverTarget
+	status platformclient.Status
+}
+
+// label names the context and its address for messages.
+func (s selection) label() string { return fmt.Sprintf("%s (%s)", s.name, s.target.URL) }
+
+// tokenUnset reports a context that names a token variable which is unset or
+// empty, so its authenticated calls go out without a token.
+func (s selection) tokenUnset() bool {
+	return s.target.TokenEnv != "" && os.Getenv(s.target.TokenEnv) == ""
+}
+
+// warnUnsetToken tells a command that makes authenticated calls that no
+// token will be sent. Call it once per command.
+func warnUnsetToken(cmd *cobra.Command, s selection) {
+	if s.tokenUnset() {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s is not set, so no token is sent to %s\n", s.target.TokenEnv, s.name)
+	}
+}
+
+// forbiddenReply matches an authenticated call the server refused with 403.
+// The SDK reports redirects and 401 as ErrSignInRequired, and keeps 403 a
+// plain error because the caller may be signed in without the permission.
+var forbiddenReply = regexp.MustCompile(`^server returned 403\b`)
+
+// authError explains an authenticated call that the server refused for want
+// of sign-in or a token, naming an unset token variable.
+func authError(s selection, err error) error {
+	if err == nil || (!errors.Is(err, platformclient.ErrSignInRequired) && !forbiddenReply.MatchString(err.Error())) {
+		return err
+	}
+	switch {
+	case s.tokenUnset():
+		return fmt.Errorf("%s asks for sign-in (%w); %s is not set, so no token was sent", s.label(), err, s.target.TokenEnv)
+	case s.name == "local":
+		return fmt.Errorf("%s asks for sign-in (%w); the local context sends no token, so select a context saved with --token-env", s.label(), err)
+	case s.target.TokenEnv == "":
+		return fmt.Errorf("%s asks for sign-in (%w); save the context with --token-env naming a variable that holds an API token", s.label(), err)
+	}
+	return fmt.Errorf("%s refused the token in %s (%w)", s.label(), s.target.TokenEnv, err)
+}
+
+// requireServing refuses a server that cannot take requests yet, or any more.
+// A server behind browser sign-in passes: its sign-in belongs to the browser.
+func requireServing(s selection) error {
+	switch s.status.Status {
+	case "ready", signInStatus:
+		return nil
+	case "starting":
+		return fmt.Errorf("%s: server is starting; try again when humagen server status says ready", s.label())
+	case "draining":
+		return fmt.Errorf("%s: server is draining and takes no new work; try again once it has restarted", s.label())
+	}
+	return fmt.Errorf("%s: server is %s", s.label(), s.status.Status)
+}
+
+// serverError explains a failed readiness probe: a server that is not
+// running or cannot be reached, or an address that something other than a
+// Humagen server answers.
+func serverError(name string, target serverTarget, err error) error {
+	label := fmt.Sprintf("%s (%s)", name, target.URL)
+	var op *net.OpError
+	var ue *url.Error
+	unreachable := (errors.As(err, &op) && op.Op == "dial") || (errors.As(err, &ue) && ue.Timeout())
+	switch {
+	case unreachable && name == "local":
+		return fmt.Errorf("the local server is not running at %s; start it with humagen", target.URL)
+	case unreachable:
+		cause := err
+		if op != nil && op.Err != nil {
+			cause = op.Err
+		}
+		return fmt.Errorf("cannot reach %s at %s (%v)", name, target.URL, cause)
+	case errors.Is(err, platformclient.ErrNotHumagenServer) && name == "local":
+		host := target.URL
+		if u, perr := url.Parse(target.URL); perr == nil {
+			host = u.Host
+		}
+		return fmt.Errorf("%s is taken by something that is not a Humagen server (%w); set HUMAGEN_LOCAL_URL to another loopback port, such as http://127.0.0.1:8090", host, err)
+	case errors.Is(err, platformclient.ErrNotHumagenServer):
+		return fmt.Errorf("%s does not answer as a Humagen server (%w); check the address with humagen context list", label, err)
+	}
+	return fmt.Errorf("%s: %w", label, err)
+}
+
+func selectedServer(cmd *cobra.Command, autoStart bool) (selection, error) {
 	dir, err := contextDirectory()
 	if err != nil {
-		return nil, "", serverTarget{}, platformclient.Status{}, err
+		return selection{}, err
 	}
 	cfg, err := readContexts(dir)
 	if err != nil {
-		return nil, "", serverTarget{}, platformclient.Status{}, err
+		return selection{}, err
 	}
-	target := cfg.Servers[cfg.Active]
+	sel := selection{name: cfg.Active, target: cfg.Servers[cfg.Active]}
 	token := ""
-	if target.TokenEnv != "" {
-		token = os.Getenv(target.TokenEnv)
+	if sel.target.TokenEnv != "" {
+		token = os.Getenv(sel.target.TokenEnv)
 	}
-	client, err := platformclient.New(target.URL, token)
+	sel.client, err = platformclient.New(sel.target.URL, token)
 	if err != nil {
-		return nil, "", serverTarget{}, platformclient.Status{}, err
+		return selection{}, err
 	}
-	var status platformclient.Status
 	if cfg.Active == "local" && autoStart {
-		opts := platformclient.LocalStart{Directory: dir, Output: cmd.ErrOrStderr()}
+		logDir, derr := localLogDirectory()
+		if derr != nil {
+			return selection{}, derr
+		}
+		rotateLocalLog(logDir, sel.target.URL)
+		opts := platformclient.LocalStart{Directory: logDir, Output: cmd.ErrOrStderr()}
 		if terminalFile(cmd.InOrStdin()) && terminalFile(cmd.OutOrStdout()) {
 			opts.SetupInput = cmd.InOrStdin()
 		}
-		status, err = client.EnsureLocal(cmd.Context(), opts)
+		sel.status, err = sel.client.EnsureLocal(cmd.Context(), opts)
 	} else {
-		status, err = client.Status(cmd.Context())
+		sel.status, err = sel.client.Status(cmd.Context())
 	}
 	if errors.Is(err, platformclient.ErrSignInRequired) {
-		return client, cfg.Active, target, platformclient.Status{Status: signInStatus}, nil
+		sel.status = platformclient.Status{Status: signInStatus}
+		return sel, nil
 	}
 	if err != nil {
-		return nil, "", serverTarget{}, status, fmt.Errorf("%s (%s): %w", cfg.Active, target.URL, err)
+		return selection{}, serverError(sel.name, sel.target, err)
 	}
-	return client, cfg.Active, target, status, nil
+	return sel, nil
 }
+
+// localLogDirectory holds the log of the local server humagen starts: the
+// user cache directory, which on Windows is LocalAppData, not the roaming
+// AppData that holds the contexts.
+func localLogDirectory() (string, error) {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "humagen-cli"), nil
+}
+
+// maxLocalLog is the size above which the local server's log is rotated
+// before a start.
+const maxLocalLog = 4 << 20
+
+// rotateLocalLog keeps the local server's log bounded: when nothing listens
+// on the address, so a start may follow and no server holds the log open, a
+// log over maxLocalLog becomes server-PORT.log.1, replacing the previous one.
+func rotateLocalLog(dir, address string) {
+	u, err := url.Parse(address)
+	if err != nil || u.Port() == "" {
+		return
+	}
+	path := filepath.Join(dir, "server-"+u.Port()+".log")
+	info, err := os.Stat(path)
+	if err != nil || info.Size() <= maxLocalLog {
+		return
+	}
+	if conn, err := net.DialTimeout("tcp", u.Host, 500*time.Millisecond); err == nil {
+		_ = conn.Close()
+		return
+	}
+	_ = os.Rename(path, path+".1")
+}
+
 func workspaceCommand(cmd *cobra.Command, action string) error {
-	client, nameOfContext, target, status, err := selectedServer(cmd, action != "status")
+	sel, err := selectedServer(cmd, action != "status")
 	if err != nil {
 		return err
 	}
 	if action == "status" {
-		name, err := client.Workspace(cmd.Context())
+		warnUnsetToken(cmd, sel)
+		name, err := sel.client.Workspace(cmd.Context())
 		if err != nil {
-			return err
+			return authError(sel, err)
 		}
 		if name == "" {
 			name = "unavailable"
 		}
-		storage := status.Storage
+		storage := sel.status.Storage
 		if storage == "" {
 			storage = "unreported"
 		}
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Context     %s\nAddress     %s\nStatus      %s\nStorage     %s\nWorkspace   %s\n", nameOfContext, target.URL, status.Status, storage, name)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Context     %s\nAddress     %s\nStatus      %s\nStorage     %s\nWorkspace   %s\n", sel.name, sel.target.URL, sel.status.Status, storage, name)
 		return nil
 	}
-	if status.Status != "ready" && status.Status != signInStatus {
-		return fmt.Errorf("%s (%s): server is %s", nameOfContext, target.URL, status.Status)
+	if err := requireServing(sel); err != nil {
+		return err
 	}
 	if action == "configure" {
 		show, _ := cmd.Flags().GetBool("show")
 		file, _ := cmd.Flags().GetString("file")
 		if show || file != "" {
-			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Configuring %s · %s\n", nameOfContext, target.URL)
+			warnUnsetToken(cmd, sel)
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Configuring %s · %s\n", sel.name, sel.target.URL)
 			var data json.RawMessage
 			if show {
-				data, err = client.Settings(cmd.Context())
+				data, err = sel.client.Settings(cmd.Context())
 			} else {
 				data, err = os.ReadFile(file)
 				if err == nil {
-					data, err = client.ReplaceSettings(cmd.Context(), data)
+					data, err = sel.client.ReplaceSettings(cmd.Context(), data)
 				}
 			}
 			if err != nil {
-				return err
+				return authError(sel, err)
 			}
 			return json.NewEncoder(cmd.OutOrStdout()).Encode(data)
 		}
 	}
 	configuring := action == "configure"
-	url := client.Console(configuring)
+	address := sel.client.Console(configuring)
 	label := "Workspace"
 	if configuring {
 		label = "Configuring"
 	}
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %s · %s\n", label, nameOfContext, url)
-	if status.Status == signInStatus {
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %s · %s\n", label, sel.name, address)
+	if sel.status.Status == signInStatus {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "This server asks for browser sign-in.")
 	}
-	if status.Storage == "memory" {
+	if sel.status.Storage == "memory" {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "Storage is in memory. Runs and settings expire when the server stops.")
 	}
 	noBrowser, _ := cmd.Flags().GetBool("no-browser")
@@ -163,10 +304,81 @@ func workspaceCommand(cmd *cobra.Command, action string) error {
 	}
 	// The server is up and its address is printed, so a browser that cannot
 	// open (over SSH, or with no xdg-open) is only a warning.
-	if err := openWorkspaceURL(url); err != nil {
+	if err := openWorkspaceURL(address); err != nil {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Could not open a browser (%v). Open the address above.\n", err)
 	}
 	return nil
+}
+
+// runSuite starts a saved suite on the selected server: refusing every set
+// flag it does not read, then checking the server state before posting.
+func runSuite(cmd *cobra.Command, suite string) error {
+	var unread []string
+	// cmd.Flags holds the local and the inherited flags with what was set;
+	// LocalFlags copies them without recording which were.
+	cmd.Flags().VisitAll(func(fl *pflag.Flag) {
+		if fl.Changed && fl.Name != "format" {
+			unread = append(unread, "--"+fl.Name)
+		}
+	})
+	if len(unread) > 0 {
+		return exitError{code: exitInvalid, err: fmt.Errorf("a server suite run takes the suite name and --format alone, not %s; select its server with humagen context use", strings.Join(unread, ", "))}
+	}
+	format, _ := cmd.Flags().GetString("format")
+	if format != formatHuman && format != formatJSON {
+		return exitError{code: exitInvalid, err: fmt.Errorf("a server suite run writes --format human or json, not %q", format)}
+	}
+	sel, err := selectedServer(cmd, true)
+	if err != nil {
+		return err
+	}
+	if err := requireServing(sel); err != nil {
+		return err
+	}
+	warnUnsetToken(cmd, sel)
+	if sel.status.Status == signInStatus && os.Getenv(sel.target.TokenEnv) == "" {
+		return authError(sel, platformclient.ErrSignInRequired)
+	}
+	data, err := sel.client.RunSuite(cmd.Context(), suite)
+	if err != nil {
+		return authError(sel, err)
+	}
+	if format == formatJSON {
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(data)
+	}
+	return printSuiteRun(cmd.OutOrStdout(), sel, suite, data)
+}
+
+// printSuiteRun summarizes a started suite run for a person.
+func printSuiteRun(w io.Writer, sel selection, suite string, data json.RawMessage) error {
+	var run struct {
+		ID      string `json:"id"`
+		Suite   string `json:"suite"`
+		Subject string `json:"subject"`
+		Status  string `json:"status"`
+		Error   string `json:"error"`
+	}
+	_ = json.Unmarshal(data, &run)
+	if run.Suite == "" {
+		run.Suite = suite
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Suite       %s\n", run.Suite)
+	if run.Subject != "" {
+		fmt.Fprintf(&b, "Subject     %s\n", run.Subject)
+	}
+	if run.ID != "" {
+		fmt.Fprintf(&b, "Run         %s\n", run.ID)
+	}
+	if run.Status != "" {
+		fmt.Fprintf(&b, "Status      %s\n", run.Status)
+	}
+	if run.Error != "" {
+		fmt.Fprintf(&b, "Error       %s\n", run.Error)
+	}
+	fmt.Fprintf(&b, "Context     %s · %s\n", sel.name, sel.target.URL)
+	_, err := io.WriteString(w, b.String())
+	return err
 }
 
 func openWorkspaceURL(address string) error {

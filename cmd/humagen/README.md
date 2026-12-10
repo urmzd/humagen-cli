@@ -21,6 +21,14 @@ humagen evals run smoke           # Submit the saved suite to the selected serve
 ```
 
 Install `humagenctl` on PATH for local startup. Remote contexts need only the client.
+The local server's log is `server-PORT.log` in the user cache directory, under `humagen-cli` (`%LocalAppData%\humagen-cli` on Windows). A log over 4 MiB is moved to `server-PORT.log.1` before the next start.
+When another service holds the local port, `humagen` says so. Set `HUMAGEN_LOCAL_URL` to another loopback port, such as `http://127.0.0.1:8090`.
+
+`humagen evals run SUITE` checks that the server is ready, then submits the suite and prints a short summary. Use `--format json` to print the run record as JSON. The suite name and `--format` are the only arguments it accepts. Other flags make it exit with status 2, and it names them.
+
+A context saved with `--token-env NAME` sends the token in `NAME`. When `NAME` is unset or empty, commands that make authenticated calls warn that no token is sent. These are `server status`, `configure --show`, `configure --file` and `evals run SUITE`. A sign-in refusal then names the variable.
+
+A bare `humagen` exits with status 2 when given a harness flag such as `--agents-dir`. Pass that flag to `humagen workbench` instead.
 
 ## Terminal workbench
 
@@ -230,12 +238,14 @@ The API key is chosen by the host the request goes to, never by the first variab
 
 Each script gets an `outputs/` directory and a `metrics.json`. `--continue-on-error` (default true) keeps running after a failed experiment, writes `<experiment>/error.json`, and exits non-zero with all failures joined. A script or edit turn whose request fails on infrastructure (a rate limit, an outage, a timeout, bad credentials, an unreachable endpoint, or cancellation) is inconclusive rather than failed, since the model never answered.
 
-| Exit status | `humagen evals run` | `humagen evals compare` | `humagen evals trace run` |
-| --- | --- | --- | --- |
-| 0 | every script ran and every assertion held, with at most `--max-inconclusive` of the scripts inconclusive | no metric regressed | every check passed |
-| 1 | a script failed for another reason, or a measured result violated an assertion | a metric regressed, or the candidate failed its `--assert` gate | a check failed, or the run failed for another reason, such as a tool call with no recorded result |
-| 2 | the manifest, corpus or flags are invalid (`humagen evals validate` uses the same code) | invalid flags, or the baseline is the candidate | the case, its checks or its retrieval context are invalid, or the case has no checks |
-| 3 | nothing failed for real, but more than `--max-inconclusive` (default 0) of the scripts were inconclusive or the gate was; rerun it, for example with `--resume` | inconclusive: a metric had fewer than `--min-cases` paired cases, only one run measured it, or the candidate's gate was inconclusive | inconclusive: the model did not answer because of infrastructure; rerun it |
+| Exit status | `humagen evals run` (local corpus) | `humagen evals run SUITE` (server suite) | `humagen evals compare` | `humagen evals trace run` |
+| --- | --- | --- | --- | --- |
+| 0 | every script ran and every assertion held, with at most `--max-inconclusive` of the scripts inconclusive | the server accepted the run; the suite's result is on the server | no metric regressed | every check passed |
+| 1 | a script failed for another reason, or a measured result violated an assertion | the server is not running, cannot be reached, is not ready, asks for sign-in, or refused the run | a metric regressed, or the candidate failed its `--assert` gate | a check failed, or the run failed for another reason, such as a tool call with no recorded result |
+| 2 | the manifest, corpus or flags are invalid (`humagen evals validate` uses the same code) | a flag other than `--format` is set, or `--format` is neither `human` nor `json` | invalid flags, or the baseline is the candidate | the case, its checks or its retrieval context are invalid, or the case has no checks |
+| 3 | nothing failed for real, but more than `--max-inconclusive` (default 0) of the scripts were inconclusive or the gate was; rerun it, for example with `--resume` | not used | inconclusive: a metric had fewer than `--min-cases` paired cases, only one run measured it, or the candidate's gate was inconclusive | inconclusive: the model did not answer because of infrastructure; rerun it |
+
+A bare `humagen` uses status 2 for a harness flag it does not read, as for invalid flags above.
 
 Errors are printed once, as `error: <msg>`. `humagen evals compare` pairs the cases both runs measured, checks each metric's pass rate (gated metrics) or mean, and fails when a drop beyond `--max-regression` (or a per-metric `--threshold`) is significant at `--significance`. Its flags, report formats and a GitHub Actions recipe are in [Regression Gate in CI](https://github.com/urmzd/humagen-sdk/tree/main/eval/README.md#regression-gate-in-ci).
 

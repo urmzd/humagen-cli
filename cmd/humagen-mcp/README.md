@@ -20,7 +20,7 @@ BIN=humagen-mcp bash install.sh
 
 ```bash
 # Expose research tools (web search + file ops + KG)
-humagen-mcp --tools research --searxng-url http://localhost:8080 --db "$SAIGE_DB"
+humagen-mcp --tools research --searxng-url http://localhost:8888 --db "$SAIGE_DB"
 
 # Expose only KG tools
 humagen-mcp --tools kg --db "$SAIGE_DB"
@@ -29,7 +29,7 @@ humagen-mcp --tools kg --db "$SAIGE_DB"
 humagen-mcp --tools eval,mcp --mcp-config ~/.config/saige/mcp.json
 
 # Expose everything
-humagen-mcp --tools all --db "$SAIGE_DB" --searxng-url http://localhost:8080
+humagen-mcp --tools all --db "$SAIGE_DB" --searxng-url http://localhost:8888
 
 # Expose a humagen agent as one tool, and nothing else
 humagen-mcp --tools none --agent anthropic/claude-haiku-5-5 --agent-system "You are a careful researcher."
@@ -170,7 +170,7 @@ With `elicit` and a client that has no elicitation (opencode, Zed), the call is 
 ### Claude Code
 
 ```bash
-claude mcp add humagen -- humagen-mcp --tools research --searxng-url http://localhost:8080
+claude mcp add humagen -- humagen-mcp --tools research --searxng-url http://localhost:8888
 ```
 
 Over HTTP:
@@ -186,7 +186,7 @@ Or add to your project's `.mcp.json`:
   "mcpServers": {
     "humagen": {
       "command": "humagen-mcp",
-      "args": ["--tools", "research", "--searxng-url", "http://localhost:8080"]
+      "args": ["--tools", "research", "--searxng-url", "http://localhost:8888"]
     }
   }
 }
@@ -199,7 +199,7 @@ Add to `~/.codex/config.toml`:
 ```toml
 [mcp_servers.humagen]
 command = "humagen-mcp"
-args = ["--tools", "research", "--searxng-url", "http://localhost:8080"]
+args = ["--tools", "research", "--searxng-url", "http://localhost:8888"]
 ```
 
 ### Gemini CLI
@@ -211,7 +211,7 @@ Add to `~/.gemini/settings.json`:
   "mcpServers": {
     "humagen": {
       "command": "humagen-mcp",
-      "args": ["--tools", "research", "--searxng-url", "http://localhost:8080"]
+      "args": ["--tools", "research", "--searxng-url", "http://localhost:8888"]
     }
   }
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -70,7 +71,10 @@ func readContexts(dir string) (contextConfig, error) {
 	return cfg, nil
 }
 
-func changeContext(ctx context.Context, update func(*contextConfig) error) error {
+// changeContext applies update to the saved contexts under a lock. A file
+// whose active context is gone, and that update does not select another,
+// is repaired to local with a note on notice.
+func changeContext(ctx context.Context, notice io.Writer, update func(*contextConfig) error) error {
 	dir, err := contextDirectory()
 	if err != nil {
 		return err
@@ -88,13 +92,17 @@ func changeContext(ctx context.Context, update func(*contextConfig) error) error
 	}
 	defer func() { _ = lock.Close() }()
 	cfg, err := readContexts(dir)
-	if errors.Is(err, errUnknownActive) {
-		cfg.Active = "local"
-	} else if err != nil {
+	unknown := errors.Is(err, errUnknownActive)
+	if err != nil && !unknown {
 		return err
 	}
+	missing := cfg.Active
 	if err = update(&cfg); err != nil {
 		return err
+	}
+	if unknown && cfg.Active == missing {
+		cfg.Active = "local"
+		_, _ = fmt.Fprintf(notice, "note: the active context %q is not saved, so the active context is now local\n", missing)
 	}
 	delete(cfg.Servers, "local")
 	file, err := os.CreateTemp(dir, ".contexts-*")
@@ -129,7 +137,7 @@ func newContextCmd() *cobra.Command {
 		if _, err := platformclient.New(address, ""); err != nil {
 			return err
 		}
-		return changeContext(cmd.Context(), func(c *contextConfig) error {
+		return changeContext(cmd.Context(), cmd.ErrOrStderr(), func(c *contextConfig) error {
 			if _, exists := c.Servers[name]; exists {
 				return fmt.Errorf("context %q already exists", name)
 			}
@@ -139,7 +147,7 @@ func newContextCmd() *cobra.Command {
 	}}
 	add.Flags().StringVar(&tokenEnv, "token-env", "", "Environment variable containing this server's API token")
 	use := &cobra.Command{Use: "use NAME", Short: "Select a saved server", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		return changeContext(cmd.Context(), func(c *contextConfig) error {
+		return changeContext(cmd.Context(), cmd.ErrOrStderr(), func(c *contextConfig) error {
 			if _, ok := c.Servers[args[0]]; !ok {
 				return fmt.Errorf("unknown context %q", args[0])
 			}
