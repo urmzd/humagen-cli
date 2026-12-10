@@ -57,11 +57,13 @@ gh api -H 'Accept: application/vnd.github.raw+json' repos/urmzd/humagen-cli/cont
 Install the server executable `humagenctl` on your PATH for local use.
 Run `humagen` to start or reconnect to the local server and open its workspace.
 First interactive startup runs the server setup wizard. The server stays running after the CLI exits.
+Run `humagen server stop` to stop the local server that `humagen` started.
 
 ```sh
 humagen
 humagen server status
 humagen configure
+humagen server stop
 humagen context add team https://humagen.example.com --token-env TEAM_HUMAGEN_TOKEN
 humagen context use team
 humagen configure --show > workspace.json

@@ -13,6 +13,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/urmzd/humagen-sdk/eval"
 	"github.com/urmzd/humagen-sdk/eval/harness"
 )
@@ -112,7 +113,9 @@ with --resume), and with exit status 2 when the manifest or corpus is invalid.`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 {
-				if cmd.Flags().NFlag() > 0 {
+				local := 0
+				cmd.LocalFlags().Visit(func(*pflag.Flag) { local++ })
+				if local > 0 {
 					return fmt.Errorf("server suite execution takes the suite name alone; select its server with humagen context use")
 				}
 				client, _, _, _, err := selectedServer(cmd, true)

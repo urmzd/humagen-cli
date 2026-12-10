@@ -68,7 +68,12 @@ func newRootCmd(ctx context.Context) *cobra.Command {
 		// run prints them once.
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		RunE:          func(cmd *cobra.Command, _ []string) error { return workspaceCommand(cmd, "open") },
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if name := harnessFlag(cmd); name != "" {
+				return fmt.Errorf("humagen opens the selected workspace and does not read --%s; use humagen workbench --%s", name, name)
+			}
+			return workspaceCommand(cmd, "open")
+		},
 	}
 
 	rootCmd.Flags().Bool("no-browser", false, "Print the workspace URL instead of opening the browser")

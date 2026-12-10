@@ -2,22 +2,59 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/urmzd/humagen-sdk/platformclient"
 	"golang.org/x/term"
 )
 
 func terminalFile(v any) bool { f, ok := v.(*os.File); return ok && term.IsTerminal(int(f.Fd())) }
 
+// signInStatus is the status of a server that asks for browser sign-in first.
+const signInStatus = "sign-in required"
+
 func newServerCmd() *cobra.Command {
-	root := &cobra.Command{Use: "server", Short: "Inspect the selected Humagen server"}
+	root := &cobra.Command{Use: "server", Short: "Inspect the selected Humagen server", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() }}
 	root.AddCommand(&cobra.Command{Use: "status", Short: "Show the server address, storage, and workspace", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return workspaceCommand(cmd, "status") }})
+	root.AddCommand(&cobra.Command{Use: "stop", Short: "Stop the local server that humagen started", Args: cobra.NoArgs, RunE: stopLocalServer})
 	return root
+}
+
+// stopLocalServer stops the local context's server when humagen started it.
+func stopLocalServer(cmd *cobra.Command, _ []string) error {
+	address := localAddress()
+	client, err := platformclient.New(address, "")
+	if err != nil {
+		return err
+	}
+	stopped, err := client.StopLocal(cmd.Context())
+	if err != nil {
+		return err
+	}
+	if stopped {
+		fmt.Fprintf(cmd.OutOrStdout(), "Stopped local · %s\n", address)
+	} else {
+		fmt.Fprintf(cmd.OutOrStdout(), "No local server that humagen started is running at %s\n", address)
+	}
+	return nil
+}
+
+// harnessFlag names an explicitly set flag that only the terminal workbench
+// and the harness commands read, so a bare humagen can refuse it.
+func harnessFlag(cmd *cobra.Command) string {
+	name := ""
+	cmd.Flags().Visit(func(f *pflag.Flag) {
+		if name == "" && f.Name != "no-browser" && f.Name != "format" {
+			name = f.Name
+		}
+	})
+	return name
 }
 func newConfigureCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "configure", Short: "Open or update settings for the selected workspace", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return workspaceCommand(cmd, "configure") }}
@@ -56,6 +93,9 @@ func selectedServer(cmd *cobra.Command, autoStart bool) (*platformclient.Client,
 	} else {
 		status, err = client.Status(cmd.Context())
 	}
+	if errors.Is(err, platformclient.ErrSignInRequired) {
+		return client, cfg.Active, target, platformclient.Status{Status: signInStatus}, nil
+	}
 	if err != nil {
 		return nil, "", serverTarget{}, status, fmt.Errorf("%s (%s): %w", cfg.Active, target.URL, err)
 	}
@@ -81,7 +121,7 @@ func workspaceCommand(cmd *cobra.Command, action string) error {
 		fmt.Fprintf(cmd.OutOrStdout(), "Context     %s\nAddress     %s\nStatus      %s\nStorage     %s\nWorkspace   %s\n", nameOfContext, target.URL, status.Status, storage, name)
 		return nil
 	}
-	if status.Status != "ready" {
+	if status.Status != "ready" && status.Status != signInStatus {
 		return fmt.Errorf("%s (%s): server is %s", nameOfContext, target.URL, status.Status)
 	}
 	if action == "configure" {
@@ -111,6 +151,9 @@ func workspaceCommand(cmd *cobra.Command, action string) error {
 		label = "Configuring"
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "%s %s · %s\n", label, nameOfContext, url)
+	if status.Status == signInStatus {
+		fmt.Fprintln(cmd.ErrOrStderr(), "This server asks for browser sign-in.")
+	}
 	if status.Storage == "memory" {
 		fmt.Fprintln(cmd.ErrOrStderr(), "Storage is in memory. Runs and settings expire when the server stops.")
 	}

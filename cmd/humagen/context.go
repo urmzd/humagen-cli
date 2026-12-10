@@ -35,6 +35,15 @@ func contextDirectory() (string, error) {
 	}
 	return filepath.Join(dir, "humagen-cli"), nil
 }
+
+// localAddress is the local context's server: HUMAGEN_LOCAL_URL, else port 8080 on loopback.
+func localAddress() string {
+	if address := os.Getenv("HUMAGEN_LOCAL_URL"); address != "" {
+		return address
+	}
+	return "http://127.0.0.1:8080"
+}
+
 func readContexts(dir string) (contextConfig, error) {
 	cfg := contextConfig{Active: "local", Servers: map[string]serverTarget{}}
 	data, err := os.ReadFile(filepath.Join(dir, "contexts.json"))
@@ -49,11 +58,7 @@ func readContexts(dir string) (contextConfig, error) {
 	if cfg.Servers == nil {
 		cfg.Servers = map[string]serverTarget{}
 	}
-	address := os.Getenv("HUMAGEN_LOCAL_URL")
-	if address == "" {
-		address = "http://127.0.0.1:8080"
-	}
-	cfg.Servers["local"] = serverTarget{URL: address}
+	cfg.Servers["local"] = serverTarget{URL: localAddress()}
 	if _, ok := cfg.Servers[cfg.Active]; !ok {
 		return cfg, fmt.Errorf("unknown active context %q", cfg.Active)
 	}
@@ -101,7 +106,7 @@ var contextName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]*$`)
 var tokenVariable = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
 func newContextCmd() *cobra.Command {
-	root := &cobra.Command{Use: "context", Short: "Select the Humagen server for workspace commands"}
+	root := &cobra.Command{Use: "context", Short: "Select the Humagen server for workspace commands", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() }}
 	var tokenEnv string
 	add := &cobra.Command{Use: "add NAME URL", Short: "Save a server address", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 		name, address := args[0], args[1]

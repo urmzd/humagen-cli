@@ -14,6 +14,7 @@ For public release assets, use the [install script](../../install.sh). Update in
 humagen                           # Start or reconnect to the local server
 humagen configure                 # Open workspace settings
 humagen server status             # Inspect the selected server
+humagen server stop               # Stop the local server humagen started
 humagen context add team https://humagen.example.com --token-env TEAM_TOKEN
 humagen context use team
 humagen evals run smoke           # Submit the saved suite to the selected server
