@@ -216,12 +216,12 @@ The API key is chosen by the host the request goes to, never by the first variab
 
 Each script gets an `outputs/` directory and a `metrics.json`. `--continue-on-error` (default true) keeps running after a failed experiment, writes `<experiment>/error.json`, and exits non-zero with all failures joined. A script or edit turn whose request fails on infrastructure (a rate limit, an outage, a timeout, bad credentials, an unreachable endpoint, or cancellation) is inconclusive rather than failed, since the model never answered.
 
-| Exit status | `humagen evals run` | `humagen evals compare` |
-| --- | --- | --- |
-| 0 | every script ran and every assertion held, with at most `--max-inconclusive` of the scripts inconclusive | no metric regressed |
-| 1 | a script failed for another reason, or a measured result violated an assertion | a metric regressed, or the candidate failed its `--assert` gate |
-| 2 | the manifest, corpus or flags are invalid (`humagen evals validate` uses the same code) | invalid flags, or the baseline is the candidate |
-| 3 | nothing failed for real, but more than `--max-inconclusive` (default 0) of the scripts were inconclusive or the gate was; rerun it, for example with `--resume` | inconclusive: a metric had fewer than `--min-cases` paired cases, only one run measured it, or the candidate's gate was inconclusive |
+| Exit status | `humagen evals run` | `humagen evals compare` | `humagen evals trace run` |
+| --- | --- | --- | --- |
+| 0 | every script ran and every assertion held, with at most `--max-inconclusive` of the scripts inconclusive | no metric regressed | every check passed |
+| 1 | a script failed for another reason, or a measured result violated an assertion | a metric regressed, or the candidate failed its `--assert` gate | a check failed, or the run failed for another reason, such as a tool call with no recorded result |
+| 2 | the manifest, corpus or flags are invalid (`humagen evals validate` uses the same code) | invalid flags, or the baseline is the candidate | the case, its checks or its retrieval context are invalid, or the case has no checks |
+| 3 | nothing failed for real, but more than `--max-inconclusive` (default 0) of the scripts were inconclusive or the gate was; rerun it, for example with `--resume` | inconclusive: a metric had fewer than `--min-cases` paired cases, only one run measured it, or the candidate's gate was inconclusive | inconclusive: the model did not answer because of infrastructure; rerun it |
 
 Errors are printed once, as `error: <msg>`. `humagen evals compare` pairs the cases both runs measured, checks each metric's pass rate (gated metrics) or mean, and fails when a drop beyond `--max-regression` (or a per-metric `--threshold`) is significant at `--significance`. Its flags, report formats and a GitHub Actions recipe are in [Regression Gate in CI](https://github.com/urmzd/humagen-sdk/tree/main/eval/README.md#regression-gate-in-ci).
 
@@ -312,13 +312,14 @@ Without `--preset`, `--model` or `--provider`, the CLI runs one vendor: the firs
 Import one run's journal as a JSON array of event envelopes. `import` and `fork` write the case file to standard output as JSON whatever `--format` says. `history` and `run` write a summary, or JSON with `--format json`.
 
 ```sh
-humagen evals trace import journal.json --run run-1 --case lookup --input 'Find the ticket' > case.json
+humagen evals trace import journal.json --run run-1 --case lookup --input 'Find the ticket' --check contains=T-1 > case.json
 humagen evals trace history case.json 2
-humagen evals trace fork case.json 2 --result 'Ticket closed' > branch.json
+humagen evals trace fork case.json 2 --result 'Ticket closed' --check not_contains=open > branch.json
 humagen --provider ollama evals trace run branch.json
 ```
 
 Call numbers start at one. History at zero shows the initial observation. State contains only keys with recorded effects.
-A fork presents the edited tool history to the selected model. Later recorded outcomes remain available for matching tool calls.
+A fork presents the edited tool history to the selected model. The calls recorded after the edited call are discarded. A tool call the model makes after the edit has no recorded result, so the run fails with "no matching recorded tool result".
+`--check KIND=VALUE` adds a check on the answer, and you can give it more than once. On `fork`, it adds to the checks the case already has. The kinds are `contains` and `not_contains` (case is ignored), `matches` (a regular expression), `equals` (surrounding space is ignored) and `within_ms` (a time limit in milliseconds). A case has at most 10 checks, as on the hosted platform.
 `import` refuses a run that used retrieval, shown by a citation or loaded-context event. A journal does not hold the exact context, so the case cannot replay it. `run` refuses a case that needs retrieval context it does not carry.
-`run` applies the case's checks to the answer and reports each check. It exits 1 when a check fails and 2 on invalid input.
+`run` applies the case's checks to the answer and reports each check. It refuses a case with no checks, because that case could never fail. Its exit status is in the table under [Live Evals](#live-evals).

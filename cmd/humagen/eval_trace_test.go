@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,14 +54,22 @@ func traceCase(t *testing.T, edit func(*evaltrace.Case)) string {
 // returns a flag that reports whether a model was asked for.
 func scriptModel(t *testing.T, answer string) *bool {
 	t.Helper()
+	return scriptProvider(t, func() *agenttest.ScriptedProvider {
+		return &agenttest.ScriptedProvider{Responses: [][]types.Delta{
+			agenttest.ToolCallResponse("c1", "lookup", map[string]any{"query": "x"}),
+			agenttest.TextResponse(answer),
+		}}
+	})
+}
+
+// scriptProvider makes trace run use a new provider from build on each run.
+func scriptProvider(t *testing.T, build func() *agenttest.ScriptedProvider) *bool {
+	t.Helper()
 	called := new(bool)
 	orig := recordedCaseProvider
 	recordedCaseProvider = func(context.Context) (types.Provider, error) {
 		*called = true
-		return &agenttest.ScriptedProvider{Responses: [][]types.Delta{
-			agenttest.ToolCallResponse("c1", "lookup", map[string]any{"query": "x"}),
-			agenttest.TextResponse(answer),
-		}}, nil
+		return build(), nil
 	}
 	t.Cleanup(func() { recordedCaseProvider = orig })
 	return called
@@ -266,5 +275,99 @@ func TestTraceRunRejectsInvalidChecks(t *testing.T) {
 	}
 	if *called {
 		t.Fatal("a model was asked for with an invalid check")
+	}
+}
+
+// A case with no checks could never fail, so run refuses it and says how to
+// add checks. A case that import makes has none unless --check is given.
+func TestTraceRunRefusesCaseWithoutChecks(t *testing.T) {
+	called := scriptModel(t, "anything at all")
+	events := traceFile(t, "journal.json", []byte("["+traceToolDone+"]"))
+	imported, _, code := traceCLI(t, "evals", "trace", "import", events, "--run", "r", "--case", "q", "--input", "question")
+	if code != 0 {
+		t.Fatalf("import: exit %d", code)
+	}
+	out, errOut, code := traceCLI(t, "evals", "trace", "run", traceFile(t, "case.json", []byte(imported)))
+	if code != exitInvalid || out != "" || !strings.Contains(errOut, "has no checks, so it could never fail") || !strings.Contains(errOut, "--check KIND=VALUE") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if *called {
+		t.Fatal("a model was asked for a case with no checks")
+	}
+}
+
+// import and fork take --check KIND=VALUE, validated as run validates checks.
+func TestTraceImportAndForkAddChecks(t *testing.T) {
+	scriptModel(t, "It is old news.")
+	events := traceFile(t, "journal.json", []byte("["+traceToolDone+"]"))
+	imp := func(extra ...string) (string, string, int) {
+		return traceCLI(t, append([]string{"evals", "trace", "import", events, "--run", "r", "--case", "q", "--input", "question"}, extra...)...)
+	}
+	out, errOut, code := imp("--check", "contains=OLD", "--check", "matches=^It (is|was)=?")
+	var c evaltrace.Case
+	if err := json.Unmarshal([]byte(out), &c); err != nil || code != 0 {
+		t.Fatalf("import: exit %d, %v, stderr %q", code, err, errOut)
+	}
+	want := []evaltrace.Check{{Kind: evaltrace.Contains, Value: "OLD"}, {Kind: evaltrace.Matches, Value: "^It (is|was)=?"}}
+	if len(c.Checks) != 2 || c.Checks[0] != want[0] || c.Checks[1] != want[1] {
+		t.Fatalf("checks = %+v", c.Checks)
+	}
+	path := traceFile(t, "case.json", []byte(out))
+	if out, errOut, code := traceCLI(t, "--format", "json", "evals", "trace", "run", path); code != 0 || !strings.Contains(out, `"passed":true`) {
+		t.Fatalf("run imported case: exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+
+	out, errOut, code = traceCLI(t, "evals", "trace", "fork", path, "1", "--result", "new", "--check", "not_contains=closed")
+	c = evaltrace.Case{}
+	if err := json.Unmarshal([]byte(out), &c); err != nil || code != 0 || len(c.Checks) != 3 || c.Checks[2] != (evaltrace.Check{Kind: evaltrace.NotContains, Value: "closed"}) {
+		t.Fatalf("fork: exit %d, %v, checks %+v, stderr %q", code, err, c.Checks, errOut)
+	}
+
+	eleven := make([]string, 0, 22)
+	for range 11 {
+		eleven = append(eleven, "--check", "contains=x")
+	}
+	for _, args := range [][]string{
+		{"--check", "contains"},
+		{"--check", "=x"},
+		{"--check", "sounds_right=x"},
+		{"--check", "within_ms=soon"},
+		{"--check", "matches=("},
+		eleven,
+	} {
+		if out, errOut, code := imp(args...); code != exitInvalid || out != "" || errOut == "" {
+			t.Fatalf("import %v: exit %d, stdout %q, stderr %q", args, code, out, errOut)
+		}
+	}
+	for _, args := range [][]string{
+		{"evals", "trace", "import", events, "--run", "r", "--case", "", "--input", "question"},
+		{"evals", "trace", "import", events, "--run", "r", "--case", "q", "--input", "  "},
+		{"evals", "trace", "fork", path, "1", "--result", "new", "--check", "equals="},
+	} {
+		if out, errOut, code := traceCLI(t, args...); code != exitInvalid || out != "" || errOut == "" {
+			t.Fatalf("%v: exit %d, stdout %q, stderr %q", args, code, out, errOut)
+		}
+	}
+}
+
+// A model that could not answer because of infrastructure makes the run
+// inconclusive (exit 3); any other model failure exits 1.
+func TestTraceRunInfrastructureFailureIsInconclusive(t *testing.T) {
+	path := traceCase(t, func(c *evaltrace.Case) { c.Checks = []evaltrace.Check{{Kind: evaltrace.Contains, Value: "open"}} })
+	for _, test := range []struct {
+		kind types.ErrorKind
+		code int
+	}{
+		{types.ErrorKindUnavailable, exitInconclusive},
+		{types.ErrorKindRateLimit, exitInconclusive},
+		{types.ErrorKindInvalidRequest, 1},
+	} {
+		scriptProvider(t, func() *agenttest.ScriptedProvider {
+			return &agenttest.ScriptedProvider{Errors: []error{&types.ProviderError{Provider: "test", Model: "m", Kind: test.kind, Err: errors.New("model failed")}}}
+		})
+		out, errOut, code := traceCLI(t, "evals", "trace", "run", path)
+		if code != test.code || out != "" || !strings.Contains(errOut, "model failed") || (test.code == exitInconclusive) != strings.Contains(errOut, "inconclusive") {
+			t.Fatalf("%v: exit %d, stdout %q, stderr %q", test.kind, code, out, errOut)
+		}
 	}
 }

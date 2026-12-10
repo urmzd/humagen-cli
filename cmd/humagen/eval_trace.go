@@ -28,11 +28,17 @@ import (
 // import and fork write the case file, their artifact, as JSON whatever
 // --format says, so a pipe or redirect always receives a case. history and
 // run write a summary by default and JSON with --format json. Invalid input
-// exits 2; a failed check exits 1. A fork never overwrites the source case.
+// exits 2, a failed check exits 1, and a model that could not be reached
+// exits 3. A fork never overwrites the source case.
 func newTraceCmd() *cobra.Command {
 	root := &cobra.Command{Use: "trace", Short: "Import, inspect, fork, and run recorded eval cases"}
 	var run, id, input string
-	imp := &cobra.Command{Use: "import JOURNAL", Short: "Convert a JSON array of run events into a case", Long: "Convert a JSON array of run events into a case.\n\nThe case file is written to standard output as JSON whatever --format says.", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	var importChecks []string
+	imp := &cobra.Command{Use: "import JOURNAL", Short: "Convert a JSON array of run events into a case", Long: "Convert a JSON array of run events into a case.\n\nThe case file is written to standard output as JSON whatever --format says.\n" + traceCheckHelp, Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		checks, err := parseTraceChecks(importChecks)
+		if err != nil {
+			return invalidInput(err)
+		}
 		var events []event.Envelope
 		if err := readTraceJSON(args[0], &events); err != nil {
 			return invalidInput(err)
@@ -40,8 +46,11 @@ func newTraceCmd() *cobra.Command {
 		if err := refuseRetrievalJournal(run, events); err != nil {
 			return invalidInput(err)
 		}
-		c, err := evaltrace.Capture(run, id, input, nil, nil, events)
+		c, err := evaltrace.Capture(run, id, input, checks, nil, events)
 		if err != nil {
+			return invalidInput(err)
+		}
+		if _, err := validateTraceCase(c); err != nil {
 			return invalidInput(err)
 		}
 		return writeTraceCase(cmd, c)
@@ -49,6 +58,7 @@ func newTraceCmd() *cobra.Command {
 	imp.Flags().StringVar(&run, "run", "", "Source run ID")
 	imp.Flags().StringVar(&id, "case", "", "Case ID")
 	imp.Flags().StringVar(&input, "input", "", "Original request")
+	imp.Flags().StringArrayVar(&importChecks, "check", nil, "Check on the answer as KIND=VALUE (repeatable)")
 	for _, name := range []string{"run", "case", "input"} {
 		_ = imp.MarkFlagRequired(name)
 	}
@@ -74,7 +84,12 @@ func newTraceCmd() *cobra.Command {
 		return printTraceHistory(w, at, len(c.Trace.Tools), snapshot)
 	}}
 	var result, failure string
-	fork := &cobra.Command{Use: "fork CASE CALL", Short: "Emit a separate case with an edited tool outcome", Long: "Emit a separate case with an edited tool outcome.\n\nThe case file is written to standard output as JSON whatever --format says.", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
+	var forkChecks []string
+	fork := &cobra.Command{Use: "fork CASE CALL", Short: "Emit a separate case with an edited tool outcome", Long: "Emit a separate case with an edited tool outcome. --check adds checks to\nthe ones the case already has.\n\nThe case file is written to standard output as JSON whatever --format says.\n" + traceCheckHelp, Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
+		checks, err := parseTraceChecks(forkChecks)
+		if err != nil {
+			return invalidInput(err)
+		}
 		c, err := readRecordedCase(args[0])
 		if err != nil {
 			return invalidInput(err)
@@ -87,12 +102,17 @@ func newTraceCmd() *cobra.Command {
 		if err != nil {
 			return invalidInput(err)
 		}
+		branch.Checks = append(branch.Checks, checks...)
+		if _, err := validateTraceCase(branch); err != nil {
+			return invalidInput(err)
+		}
 		return writeTraceCase(cmd, branch)
 	}}
 	fork.Flags().StringVar(&result, "result", "", "Replacement tool result")
 	_ = fork.MarkFlagRequired("result")
 	fork.Flags().StringVar(&failure, "error", "", "Replacement tool error")
-	replay := &cobra.Command{Use: "run CASE", Short: "Run a case using the selected model and recorded tools, then apply its checks", Args: cobra.ExactArgs(1), RunE: runRecordedCase}
+	fork.Flags().StringArrayVar(&forkChecks, "check", nil, "Check to add, as KIND=VALUE (repeatable)")
+	replay := &cobra.Command{Use: "run CASE", Short: "Run a case using the selected model and recorded tools, then apply its checks", Long: "Run a case using the selected model and recorded tools, then apply its checks.\n\nExit status: 0 when every check passes, 1 when a check fails or the run\nfails, 2 when the case is invalid or has no checks, and 3 when the model\ncould not answer because of infrastructure (rerun it).", Args: cobra.ExactArgs(1), RunE: runRecordedCase}
 	root.AddCommand(imp, history, fork, replay)
 	return root
 }
@@ -251,13 +271,16 @@ func runRecordedCase(cmd *cobra.Command, args []string) error {
 	if err := requireRecordedRetrieval(c); err != nil {
 		return invalidInput(err)
 	}
-	scorers, err := traceScorers(c.Checks)
+	scorers, err := validateTraceCase(c)
 	if err != nil {
 		return invalidInput(err)
 	}
+	if len(c.Checks) == 0 {
+		return invalidInput(fmt.Errorf("case %s has no checks, so it could never fail: add them with --check KIND=VALUE on trace import or trace fork, or as \"checks\" in the case file (kinds: %s)", c.ID, traceCheckKinds))
+	}
 	provider, err := recordedCaseProvider(cmd.Context())
 	if err != nil {
-		return err
+		return traceRunError(err)
 	}
 	start := time.Now()
 	out, err := c.Run(cmd.Context(), provider, *persistentFlagVars.system)
@@ -266,7 +289,7 @@ func runRecordedCase(cmd *cobra.Command, args []string) error {
 		if errors.Is(err, evaltrace.ErrInvalid) {
 			return invalidInput(err)
 		}
-		return err
+		return traceRunError(err)
 	}
 	rep := traceReport{Case: c.ID, Result: out, DurationMs: took.Milliseconds(), Checks: scoreTraceAnswer(cmd.Context(), c, scorers, out.Text, took)}
 	failed := 0
@@ -283,6 +306,16 @@ func runRecordedCase(cmd *cobra.Command, args []string) error {
 		return exitError{code: 1, err: fmt.Errorf("case %s: %d of %d checks failed", c.ID, failed, len(rep.Checks))}
 	}
 	return nil
+}
+
+// traceRunError marks an infrastructure failure, such as an unreachable or
+// rate-limited model, as inconclusive (exit 3), as evals run does: the model
+// never answered, so the case neither passed nor failed.
+func traceRunError(err error) error {
+	if eval.IsInfra(err) {
+		return exitError{code: exitInconclusive, err: fmt.Errorf("inconclusive: %w", err)}
+	}
+	return err
 }
 
 func printTraceReport(w io.Writer, rep traceReport) error {
@@ -308,6 +341,48 @@ func printTraceReport(w io.Writer, rep traceReport) error {
 		fmt.Fprintf(tw, "%s\t%s: %s\t%s\n", result, v.Kind, traceLine(v.Value), v.Reason)
 	}
 	return tw.Flush()
+}
+
+// maxTraceChecks is the most checks a case may have, as on the hosted platform.
+const maxTraceChecks = 10
+
+// traceCheckKinds lists the check kinds a case may use.
+const traceCheckKinds = "contains, not_contains, matches, equals, within_ms"
+
+const traceCheckHelp = `
+A check is KIND=VALUE, where KIND is one of ` + traceCheckKinds + `:
+contains and not_contains ignore case, matches is a regular expression,
+equals ignores surrounding space, and within_ms is a time limit in
+milliseconds. For example: --check contains=T-2 --check within_ms=30000`
+
+// parseTraceChecks reads --check KIND=VALUE flags. The value may itself hold
+// "=". Kinds and values are checked with the case.
+func parseTraceChecks(flags []string) ([]evaltrace.Check, error) {
+	var out []evaltrace.Check
+	for _, f := range flags {
+		kind, value, ok := strings.Cut(f, "=")
+		if !ok || kind == "" {
+			return nil, fmt.Errorf("--check %q is not KIND=VALUE, such as contains=open (kinds: %s)", f, traceCheckKinds)
+		}
+		out = append(out, evaltrace.Check{Kind: evaltrace.CheckKind(kind), Value: value})
+	}
+	return out, nil
+}
+
+// validateTraceCase checks a case as the hosted platform does before it
+// stores one: an ID, an input, at most maxTraceChecks checks, and checks that
+// can be carried out. It returns the checks' scorers. The SDK has no case
+// validation to reuse.
+func validateTraceCase(c evaltrace.Case) ([]eval.Scorer, error) {
+	switch {
+	case c.ID == "":
+		return nil, errors.New("the case has no id")
+	case strings.TrimSpace(c.Input) == "":
+		return nil, fmt.Errorf("case %s has no input", c.ID)
+	case len(c.Checks) > maxTraceChecks:
+		return nil, fmt.Errorf("case %s has %d checks, more than %d", c.ID, len(c.Checks), maxTraceChecks)
+	}
+	return traceScorers(c.Checks)
 }
 
 // traceScorers builds one SDK check scorer per case check, in order. A check
@@ -373,13 +448,13 @@ func traceScorer(c evaltrace.Check) (eval.Scorer, error) {
 			return false, "the answer does not match"
 		}), nil
 	case evaltrace.Within:
-		ms, err := strconv.ParseInt(c.Value, 10, 64)
-		if err != nil || ms <= 0 {
+		var ms int64
+		if _, err := fmt.Sscan(c.Value, &ms); err != nil || ms <= 0 {
 			return nil, fmt.Errorf("a within_ms check needs a number of milliseconds above zero")
 		}
 		return eval.Named(eval.RespondsWithinScorer(time.Duration(ms)*time.Millisecond), name), nil
 	}
-	return nil, fmt.Errorf("unknown check %q", c.Kind)
+	return nil, fmt.Errorf("unknown check %q (kinds: %s)", c.Kind, traceCheckKinds)
 }
 
 // scoreTraceAnswer applies every check to the answer. A check that errors or
