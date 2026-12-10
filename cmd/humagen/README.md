@@ -309,12 +309,12 @@ Without `--preset`, `--model` or `--provider`, the CLI runs one vendor: the firs
 
 ### Recorded eval cases
 
-Import one run's journal as a JSON array of event envelopes. Each command writes a summary to standard output. `--format json` writes JSON, and a case file is that JSON.
+Import one run's journal as a JSON array of event envelopes. `import` and `fork` write the case file to standard output as JSON whatever `--format` says. `history` and `run` write a summary, or JSON with `--format json`.
 
 ```sh
-humagen --format json evals trace import journal.json --run run-1 --case lookup --input 'Find the ticket' > case.json
+humagen evals trace import journal.json --run run-1 --case lookup --input 'Find the ticket' > case.json
 humagen evals trace history case.json 2
-humagen --format json evals trace fork case.json 2 --result 'Ticket closed' > branch.json
+humagen evals trace fork case.json 2 --result 'Ticket closed' > branch.json
 humagen --provider ollama evals trace run branch.json
 ```
 

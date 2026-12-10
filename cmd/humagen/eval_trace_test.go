@@ -92,24 +92,34 @@ func TestTraceCommandsImportInspectAndFork(t *testing.T) {
 	}
 }
 
-// Every trace command writes a summary by default and JSON with --format json.
+// import and fork write the case file as JSON whatever --format says, so a
+// redirect always receives a case. history and run write a summary by
+// default and JSON with --format json.
 func TestTraceCommandsHonorFormat(t *testing.T) {
 	events := traceFile(t, "journal.json", []byte("["+traceToolDone+"]"))
 	path := traceCase(t, func(c *evaltrace.Case) { c.Checks = []evaltrace.Check{{Kind: evaltrace.Contains, Value: "open"}} })
 	scriptModel(t, "It is open.")
-	for _, cmd := range [][]string{
-		{"import", events, "--run", "r", "--case", "q", "--input", "question"},
-		{"history", path, "1"},
-		{"fork", path, "1", "--result", "new"},
-		{"run", path},
+	for _, test := range []struct {
+		args     []string
+		artifact bool
+	}{
+		{[]string{"import", events, "--run", "r", "--case", "q", "--input", "question"}, true},
+		{[]string{"fork", path, "1", "--result", "new"}, true},
+		{[]string{"history", path, "1"}, false},
+		{[]string{"run", path}, false},
 	} {
-		human, errOut, code := traceCLI(t, append([]string{"evals", "trace"}, cmd...)...)
-		if code != 0 || json.Valid([]byte(human)) || !strings.Contains(human, "lookup") && !strings.Contains(human, "It is open.") {
-			t.Fatalf("%s human: exit %d, stdout %q, stderr %q", cmd[0], code, human, errOut)
-		}
-		out, errOut, code := traceCLI(t, append([]string{"--format", "json", "evals", "trace"}, cmd...)...)
-		if code != 0 || !json.Valid([]byte(out)) || errOut != "" {
-			t.Fatalf("%s json: exit %d, stdout %q, stderr %q", cmd[0], code, out, errOut)
+		for _, format := range []string{formatHuman, formatJSON} {
+			out, errOut, code := traceCLI(t, append([]string{"--format", format, "evals", "trace"}, test.args...)...)
+			wantJSON := test.artifact || format == formatJSON
+			if code != 0 || errOut != "" || json.Valid([]byte(out)) != wantJSON {
+				t.Fatalf("%s --format %s: exit %d, stdout %q, stderr %q", test.args[0], format, code, out, errOut)
+			}
+			if test.artifact {
+				var c evaltrace.Case
+				if err := json.Unmarshal([]byte(out), &c); err != nil || c.ID != "q" || c.Trace == nil || len(c.Trace.Tools) != 1 {
+					t.Fatalf("%s --format %s: not a case file: %v\n%s", test.args[0], format, err, out)
+				}
+			}
 		}
 	}
 }

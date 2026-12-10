@@ -25,13 +25,14 @@ import (
 	orchturn "github.com/urmzd/humagen-sdk/orchestration/turn"
 )
 
-// The trace commands write a summary for people by default and JSON with
-// --format json. A case file is the JSON form. Invalid input exits 2; a
-// failed check exits 1. A fork never overwrites the source case.
+// import and fork write the case file, their artifact, as JSON whatever
+// --format says, so a pipe or redirect always receives a case. history and
+// run write a summary by default and JSON with --format json. Invalid input
+// exits 2; a failed check exits 1. A fork never overwrites the source case.
 func newTraceCmd() *cobra.Command {
 	root := &cobra.Command{Use: "trace", Short: "Import, inspect, fork, and run recorded eval cases"}
 	var run, id, input string
-	imp := &cobra.Command{Use: "import JOURNAL", Short: "Convert a JSON array of run events into a case", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	imp := &cobra.Command{Use: "import JOURNAL", Short: "Convert a JSON array of run events into a case", Long: "Convert a JSON array of run events into a case.\n\nThe case file is written to standard output as JSON whatever --format says.", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		var events []event.Envelope
 		if err := readTraceJSON(args[0], &events); err != nil {
 			return invalidInput(err)
@@ -73,7 +74,7 @@ func newTraceCmd() *cobra.Command {
 		return printTraceHistory(w, at, len(c.Trace.Tools), snapshot)
 	}}
 	var result, failure string
-	fork := &cobra.Command{Use: "fork CASE CALL", Short: "Emit a separate case with an edited tool outcome", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
+	fork := &cobra.Command{Use: "fork CASE CALL", Short: "Emit a separate case with an edited tool outcome", Long: "Emit a separate case with an edited tool outcome.\n\nThe case file is written to standard output as JSON whatever --format says.", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := readRecordedCase(args[0])
 		if err != nil {
 			return invalidInput(err)
@@ -152,27 +153,10 @@ func requireRecordedRetrieval(c evaltrace.Case) error {
 	return nil
 }
 
+// writeTraceCase writes the case file as JSON. It is the command's
+// artifact, so it ignores --format.
 func writeTraceCase(cmd *cobra.Command, c evaltrace.Case) error {
-	w := cmd.OutOrStdout()
-	if persistentFlagVars.isJSON() {
-		return json.NewEncoder(w).Encode(c)
-	}
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintf(tw, "case\t%s\n", c.ID)
-	fmt.Fprintf(tw, "run\t%s\n", c.Trace.Run)
-	fmt.Fprintf(tw, "input\t%s\n", traceLine(c.Input))
-	fmt.Fprintf(tw, "checks\t%d\n", len(c.Checks))
-	if len(c.Trace.Fixtures) > 0 {
-		fmt.Fprintf(tw, "later outcomes\t%d\n", len(c.Trace.Fixtures))
-	}
-	if err := tw.Flush(); err != nil {
-		return err
-	}
-	if err := printTraceCalls(w, c.Trace.Tools); err != nil {
-		return err
-	}
-	_, err := fmt.Fprintln(cmd.ErrOrStderr(), "this is a summary: pass --format json to write the case file")
-	return err
+	return json.NewEncoder(cmd.OutOrStdout()).Encode(c)
 }
 
 func printTraceHistory(w io.Writer, at, total int, s evaltrace.Snapshot) error {
