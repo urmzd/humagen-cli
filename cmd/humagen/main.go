@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -69,8 +70,8 @@ func newRootCmd(ctx context.Context) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if name := harnessFlag(cmd); name != "" {
-				return fmt.Errorf("humagen opens the selected workspace and does not read --%s; use humagen workbench --%s", name, name)
+			if names := workbenchOnlyFlags(cmd); len(names) > 0 {
+				return exitError{code: exitInvalid, err: fmt.Errorf("humagen opens the selected workspace and does not read %s; use humagen workbench %s", strings.Join(names, ", "), strings.Join(names, " "))}
 			}
 			return workspaceCommand(cmd, "open")
 		},

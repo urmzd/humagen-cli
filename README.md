@@ -73,8 +73,8 @@ humagen context use local
 ```
 
 Remote contexts connect only to the saved address. Browser settings use that server's sign-in.
-Context files store token environment variable names. Use `--no-browser` to print the workspace link.
-The default local address is `http://127.0.0.1:8080`. Set `HUMAGEN_LOCAL_URL` to use another port, with a loopback IP and an explicit port, such as `http://127.0.0.1:9000`. A host name such as `localhost` is refused.
+Context files store token environment variable names. When that variable is unset, commands that need the token warn that none is sent. Use `--no-browser` to print the workspace link.
+The default local address is `http://127.0.0.1:8080`. Set `HUMAGEN_LOCAL_URL` to use another port, with a loopback IP and an explicit port, such as `http://127.0.0.1:9000`. A host name such as `localhost` is refused. If another service already uses port 8080, `humagen` reports it and asks you to choose another port.
 Memory storage lasts until the server stops. Configure PostgreSQL on the server to keep runs and settings across restarts.
 Use `humagen workbench` for the existing local harness interface.
 

@@ -13,7 +13,6 @@ import (
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 	"github.com/urmzd/humagen-sdk/eval"
 	"github.com/urmzd/humagen-sdk/eval/harness"
 )
@@ -81,6 +80,8 @@ func newEvalRunCmd(ctx context.Context) *cobra.Command {
 		Args:  cobra.MaximumNArgs(1),
 		Short: "Start a saved server suite or run a local experiment corpus",
 		Long: `Pass a suite name to start the evaluation on the selected Humagen server.
+It prints a summary of the started run, or the run as JSON with --format json.
+A suite run takes no other flag: one that is set exits with status 2.
 
 With local corpus flags, run eval flows over an experiment corpus.
 
@@ -113,26 +114,7 @@ with --resume), and with exit status 2 when the manifest or corpus is invalid.`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 {
-				// LocalFlags copies the flags without recording which were
-				// set, so Visit would see none: read each flag's Changed.
-				var local []string
-				cmd.LocalFlags().VisitAll(func(fl *pflag.Flag) {
-					if fl.Changed {
-						local = append(local, "--"+fl.Name)
-					}
-				})
-				if len(local) > 0 {
-					return exitError{code: 2, err: fmt.Errorf("a server suite run takes the suite name alone, not %s; select its server with humagen context use", strings.Join(local, ", "))}
-				}
-				client, _, _, _, err := selectedServer(cmd, true)
-				if err != nil {
-					return err
-				}
-				result, err := client.RunSuite(cmd.Context(), args[0])
-				if err != nil {
-					return err
-				}
-				return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
+				return runSuite(cmd, args[0])
 			}
 			return runEval(ctx, cmd, f)
 		},
