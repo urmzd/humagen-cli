@@ -113,10 +113,16 @@ with --resume), and with exit status 2 when the manifest or corpus is invalid.`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 {
-				local := 0
-				cmd.LocalFlags().Visit(func(*pflag.Flag) { local++ })
-				if local > 0 {
-					return fmt.Errorf("server suite execution takes the suite name alone; select its server with humagen context use")
+				// LocalFlags copies the flags without recording which were
+				// set, so Visit would see none: read each flag's Changed.
+				var local []string
+				cmd.LocalFlags().VisitAll(func(fl *pflag.Flag) {
+					if fl.Changed {
+						local = append(local, "--"+fl.Name)
+					}
+				})
+				if len(local) > 0 {
+					return exitError{code: 2, err: fmt.Errorf("a server suite run takes the suite name alone, not %s; select its server with humagen context use", strings.Join(local, ", "))}
 				}
 				client, _, _, _, err := selectedServer(cmd, true)
 				if err != nil {

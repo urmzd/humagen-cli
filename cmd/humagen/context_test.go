@@ -17,11 +17,11 @@ func TestRemoteContextAndOfflineHelp(t *testing.T) {
 	settingsCalls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/readyz" {
-			fmt.Fprint(w, `{"status":"ready","checks":[]}`)
+			_, _ = fmt.Fprint(w, `{"status":"ready","checks":[]}`)
 			return
 		}
 		if r.URL.Path == "/api/evals/smoke/run" && r.Method == http.MethodPost && r.Header.Get("Authorization") == "Bearer test-token" {
-			fmt.Fprint(w, `{"id":"run-1"}`)
+			_, _ = fmt.Fprint(w, `{"id":"run-1"}`)
 			return
 		}
 		if r.URL.Path == "/api/settings" {
@@ -29,7 +29,7 @@ func TestRemoteContextAndOfflineHelp(t *testing.T) {
 			if r.Header.Get("Authorization") != "Bearer test-token" {
 				t.Error("wrong credential")
 			}
-			fmt.Fprint(w, `{"workspace_name":"Example"}`)
+			_, _ = fmt.Fprint(w, `{"workspace_name":"Example"}`)
 			return
 		}
 		http.NotFound(w, r)
@@ -69,5 +69,29 @@ func TestRemoteContextAndOfflineHelp(t *testing.T) {
 	}
 	if files, _ := filepath.Glob(filepath.Join(home, "server-*.log")); len(files) != 0 {
 		t.Fatal("remote started local server")
+	}
+}
+
+func TestContextUseRepairsAMissingActiveContext(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HUMAGEN_CLI_HOME", home)
+	if err := os.WriteFile(filepath.Join(home, "contexts.json"), []byte(`{"active":"gone","servers":{}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runRoot(t, "context", "list"); err == nil || !strings.Contains(err.Error(), "humagen context use") {
+		t.Fatalf("want a hint to run context use, got %v\n%s", err, out)
+	}
+	if out, err := runRoot(t, "context", "use", "local"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if out, err := runRoot(t, "context", "list"); err != nil || !strings.Contains(out, "* local") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+func TestContextAddRefusesLocalInAnyCase(t *testing.T) {
+	t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+	if _, err := runRoot(t, "context", "add", "Local", "http://127.0.0.1:9000"); err == nil {
+		t.Fatal("Local was accepted")
 	}
 }

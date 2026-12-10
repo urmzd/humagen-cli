@@ -2,11 +2,13 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -81,9 +83,9 @@ func TestSuiteRunAcceptsGlobalFlags(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/readyz":
-			fmt.Fprint(w, `{"status":"ready","checks":[]}`)
+			_, _ = fmt.Fprint(w, `{"status":"ready","checks":[]}`)
 		case "/api/evals/smoke/run":
-			fmt.Fprint(w, `{"id":"run-1"}`)
+			_, _ = fmt.Fprint(w, `{"id":"run-1"}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -92,5 +94,34 @@ func TestSuiteRunAcceptsGlobalFlags(t *testing.T) {
 	t.Setenv("HUMAGEN_LOCAL_URL", srv.URL)
 	if out, err := runRoot(t, "evals", "run", "smoke", "--format", "json"); err != nil || !strings.Contains(out, "run-1") {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+func TestSuiteRunRefusesLocalFlags(t *testing.T) {
+	t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+	var runs atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/readyz":
+			_, _ = fmt.Fprint(w, `{"status":"ready","checks":[]}`)
+		case "/api/evals/smoke/run":
+			runs.Add(1)
+			_, _ = fmt.Fprint(w, `{"id":"run-1"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("HUMAGEN_LOCAL_URL", srv.URL)
+	out, err := runRoot(t, "evals", "run", "smoke", "--dry-run", "--count", "1")
+	var coded interface{ ExitCode() int }
+	if err == nil || !errors.As(err, &coded) || coded.ExitCode() != 2 {
+		t.Fatalf("want exit status 2, got %v\n%s", err, out)
+	}
+	if !strings.Contains(err.Error(), "--dry-run") || !strings.Contains(err.Error(), "--count") {
+		t.Fatalf("error should name the flags: %v", err)
+	}
+	if n := runs.Load(); n != 0 {
+		t.Fatalf("the suite was started %d times", n)
 	}
 }

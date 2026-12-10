@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -44,6 +45,10 @@ func localAddress() string {
 	return "http://127.0.0.1:8080"
 }
 
+// errUnknownActive marks a contexts file whose active context is not saved
+// in it. Changing the file is still allowed, so context use can repair it.
+var errUnknownActive = errors.New("unknown active context")
+
 func readContexts(dir string) (contextConfig, error) {
 	cfg := contextConfig{Active: "local", Servers: map[string]serverTarget{}}
 	data, err := os.ReadFile(filepath.Join(dir, "contexts.json"))
@@ -52,7 +57,7 @@ func readContexts(dir string) (contextConfig, error) {
 	}
 	if err == nil {
 		if err = json.Unmarshal(data, &cfg); err != nil {
-			return cfg, err
+			return cfg, fmt.Errorf("read %s: %w (fix or delete the file)", filepath.Join(dir, "contexts.json"), err)
 		}
 	}
 	if cfg.Servers == nil {
@@ -60,7 +65,7 @@ func readContexts(dir string) (contextConfig, error) {
 	}
 	cfg.Servers["local"] = serverTarget{URL: localAddress()}
 	if _, ok := cfg.Servers[cfg.Active]; !ok {
-		return cfg, fmt.Errorf("unknown active context %q", cfg.Active)
+		return cfg, fmt.Errorf("%w %q: select one with humagen context use", errUnknownActive, cfg.Active)
 	}
 	return cfg, nil
 }
@@ -83,7 +88,9 @@ func changeContext(ctx context.Context, update func(*contextConfig) error) error
 	}
 	defer func() { _ = lock.Close() }()
 	cfg, err := readContexts(dir)
-	if err != nil {
+	if errors.Is(err, errUnknownActive) {
+		cfg.Active = "local"
+	} else if err != nil {
 		return err
 	}
 	if err = update(&cfg); err != nil {
@@ -96,6 +103,9 @@ func changeContext(ctx context.Context, update func(*contextConfig) error) error
 	}
 	defer func() { _ = os.Remove(file.Name()) }()
 	err = json.NewEncoder(file).Encode(cfg)
+	if err == nil {
+		err = file.Sync()
+	}
 	if err = errors.Join(err, file.Close()); err != nil {
 		return err
 	}
@@ -110,7 +120,7 @@ func newContextCmd() *cobra.Command {
 	var tokenEnv string
 	add := &cobra.Command{Use: "add NAME URL", Short: "Save a server address", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 		name, address := args[0], args[1]
-		if !contextName.MatchString(name) || name == "local" {
+		if !contextName.MatchString(name) || strings.EqualFold(name, "local") {
 			return fmt.Errorf("invalid or reserved context name %q", name)
 		}
 		if tokenEnv != "" && !tokenVariable.MatchString(tokenEnv) {
@@ -156,7 +166,7 @@ func newContextCmd() *cobra.Command {
 			if name == cfg.Active {
 				marker = "*"
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s %s  %s\n", marker, name, cfg.Servers[name].URL)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %s  %s\n", marker, name, cfg.Servers[name].URL)
 		}
 		return nil
 	}}

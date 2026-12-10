@@ -38,9 +38,9 @@ func stopLocalServer(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	if stopped {
-		fmt.Fprintf(cmd.OutOrStdout(), "Stopped local · %s\n", address)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Stopped local · %s\n", address)
 	} else {
-		fmt.Fprintf(cmd.OutOrStdout(), "No local server that humagen started is running at %s\n", address)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "No local server that humagen started is running at %s\n", address)
 	}
 	return nil
 }
@@ -118,7 +118,7 @@ func workspaceCommand(cmd *cobra.Command, action string) error {
 		if storage == "" {
 			storage = "unreported"
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Context     %s\nAddress     %s\nStatus      %s\nStorage     %s\nWorkspace   %s\n", nameOfContext, target.URL, status.Status, storage, name)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Context     %s\nAddress     %s\nStatus      %s\nStorage     %s\nWorkspace   %s\n", nameOfContext, target.URL, status.Status, storage, name)
 		return nil
 	}
 	if status.Status != "ready" && status.Status != signInStatus {
@@ -128,7 +128,7 @@ func workspaceCommand(cmd *cobra.Command, action string) error {
 		show, _ := cmd.Flags().GetBool("show")
 		file, _ := cmd.Flags().GetString("file")
 		if show || file != "" {
-			fmt.Fprintf(cmd.ErrOrStderr(), "Configuring %s · %s\n", nameOfContext, target.URL)
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Configuring %s · %s\n", nameOfContext, target.URL)
 			var data json.RawMessage
 			if show {
 				data, err = client.Settings(cmd.Context())
@@ -150,18 +150,23 @@ func workspaceCommand(cmd *cobra.Command, action string) error {
 	if configuring {
 		label = "Configuring"
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "%s %s · %s\n", label, nameOfContext, url)
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %s · %s\n", label, nameOfContext, url)
 	if status.Status == signInStatus {
-		fmt.Fprintln(cmd.ErrOrStderr(), "This server asks for browser sign-in.")
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "This server asks for browser sign-in.")
 	}
 	if status.Storage == "memory" {
-		fmt.Fprintln(cmd.ErrOrStderr(), "Storage is in memory. Runs and settings expire when the server stops.")
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "Storage is in memory. Runs and settings expire when the server stops.")
 	}
 	noBrowser, _ := cmd.Flags().GetBool("no-browser")
 	if noBrowser || !terminalFile(cmd.OutOrStdout()) {
 		return nil
 	}
-	return openWorkspaceURL(url)
+	// The server is up and its address is printed, so a browser that cannot
+	// open (over SSH, or with no xdg-open) is only a warning.
+	if err := openWorkspaceURL(url); err != nil {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Could not open a browser (%v). Open the address above.\n", err)
+	}
+	return nil
 }
 
 func openWorkspaceURL(address string) error {
