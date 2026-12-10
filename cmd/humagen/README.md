@@ -8,9 +8,23 @@ go install ./cmd/humagen
 
 For public release assets, use the [install script](../../install.sh). Update in place with `humagen update`, or check without installing via `humagen update --check`. Updates are verified against the release's `SHA256SUMS`.
 
+## Workspace
+
+```sh
+humagen                           # Start or reconnect to the local server
+humagen configure                 # Open workspace settings
+humagen server status             # Inspect the selected server
+humagen server stop               # Stop the local server humagen started
+humagen context add team https://humagen.example.com --token-env TEAM_TOKEN
+humagen context use team
+humagen evals run smoke           # Submit the saved suite to the selected server
+```
+
+Install `humagenctl` on PATH for local startup. Remote contexts need only the client.
+
 ## Terminal workbench
 
-Run `humagen` from a terminal to open a multi-turn session. Type `/` to browse commands and skills. Use the arrow keys to select an item, Tab to fill it in, and Enter to submit. Type `/evals run --` to find flags, or `/help evals run` to read the command usage.
+Run `humagen workbench` from a terminal to open a local multi-turn harness session. Type `/` to browse commands and skills. Use the arrow keys to select an item, Tab to fill it in, and Enter to submit. Type `/evals run --` to find flags, or `/help evals run` to read the command usage.
 
 Try `/evals` for the workflow, then `/evals validate PATH` to run the validator locally. Use `/evals ask <request>` to ask the assistant about the workflow, or describe the task in plain language. The assistant can inspect command help and recommend a command for you to run. Humagen only opens a model connection when you send a prompt.
 
@@ -33,7 +47,7 @@ assistant and `/profile guide` for the profile management skill.
 # Create and check a profile alongside its workspace.
 humagen profile init review.saige.yml --agent repo-steward@1.2.0 --entrypoint review
 humagen profile validate review.saige.yml --agents-dir examples/agents
-humagen --agents-dir examples/agents
+humagen workbench --agents-dir examples/agents
 ```
 
 Then enter `/profile review` in the workbench.

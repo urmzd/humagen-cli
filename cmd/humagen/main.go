@@ -1,4 +1,4 @@
-// Command saige is the CLI for the saige SDK.
+// Command humagen connects people to Humagen workspaces.
 package main
 
 import (
@@ -62,18 +62,27 @@ func run(ctx context.Context, args []string, errW io.Writer) int {
 func newRootCmd(ctx context.Context) *cobra.Command {
 	rootCmd := &cobra.Command{
 		Use:     cliName,
-		Short:   "Run agents, evaluate them, and manage knowledge",
+		Short:   "Open and configure a Humagen workspace",
 		Version: version,
 		// Commands return errors instead of exiting so deferred cleanup runs;
 		// run prints them once.
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		RunE:          runWorkbench,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if name := harnessFlag(cmd); name != "" {
+				return fmt.Errorf("humagen opens the selected workspace and does not read --%s; use humagen workbench --%s", name, name)
+			}
+			return workspaceCommand(cmd, "open")
+		},
 	}
 
+	rootCmd.Flags().Bool("no-browser", false, "Print the workspace URL instead of opening the browser")
 	addPersistentFlags(rootCmd)
 	addAgentPersistentFlags(rootCmd)
 	rootCmd.AddCommand(
+		newContextCmd(), newServerCmd(),
+		newConfigureCmd(),
+		&cobra.Command{Use: "workbench", Short: "Open the local harness workbench", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error { return runWorkbench(cmd.Root(), args) }},
 		newKnowledgeCmd(ctx),
 		newEvalCmd(ctx),
 		newServeCmd(ctx),

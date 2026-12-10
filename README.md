@@ -1,6 +1,6 @@
 <h1 align="center">Humagen CLI</h1>
 <p align="center">
-  Run and evaluate local agent harnesses from your terminal.
+  Connect to a local or remote Humagen workspace from your terminal.
   <br><br>
   <a href="#installation">Install</a>
   &middot;
@@ -54,14 +54,29 @@ gh api -H 'Accept: application/vnd.github.raw+json' repos/urmzd/humagen-cli/cont
 
 ## Quick Start
 
-Run from the checkout:
+Install the server executable `humagenctl` on your PATH for local use.
+Run `humagen` to start or reconnect to the local server and open its workspace.
+First interactive startup runs the server setup wizard. The server stays running after the CLI exits.
+Run `humagen server stop` to stop the local server that `humagen` started.
 
 ```sh
-humagen profile validate examples/agents/review.saige.yml --agents-dir examples/agents
-humagen --agents-dir examples/agents
+humagen
+humagen server status
+humagen configure
+humagen server stop
+humagen context add team https://humagen.example.com --token-env TEAM_HUMAGEN_TOKEN
+humagen context use team
+humagen configure --show > workspace.json
+# Edit the complete settings document, then apply it to the selected workspace.
+humagen configure --file workspace.json
+humagen context use local
 ```
 
-Type `/profile review` and press Enter to switch to the review harness. Type `/` to browse commands and skills.
+Remote contexts connect only to the saved address. Browser settings use that server's sign-in.
+Context files store token environment variable names. Use `--no-browser` to print the workspace link.
+The default local address is `http://127.0.0.1:8080`. Set `HUMAGEN_LOCAL_URL` to use another port, with a loopback IP and an explicit port, such as `http://127.0.0.1:9000`. A host name such as `localhost` is refused.
+Memory storage lasts until the server stops. Configure PostgreSQL on the server to keep runs and settings across restarts.
+Use `humagen workbench` for the existing local harness interface.
 
 ## Examples
 

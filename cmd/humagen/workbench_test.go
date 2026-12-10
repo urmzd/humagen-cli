@@ -80,9 +80,9 @@ func TestWorkbenchQuotingAndPipedHelp(t *testing.T) {
 	if _, err = splitCommand(`evals validate "unfinished`); err == nil {
 		t.Error("unfinished quote accepted")
 	}
-	code, output := runCLI(t)
+	code, output := runCLI(t, "workbench")
 	if code != 0 || !strings.Contains(output, "Available Commands:") {
-		t.Fatalf("non-terminal root = %d, %q", code, output)
+		t.Fatalf("non-terminal workbench = %d, %q", code, output)
 	}
 }
 
