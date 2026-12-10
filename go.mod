@@ -88,7 +88,7 @@ require (
 	github.com/tidwall/match v1.1.1 // indirect
 	github.com/tidwall/pretty v1.3.0 // indirect
 	github.com/tidwall/sjson v1.2.5 // indirect
-	github.com/urmzd/humagen-sdk v0.79.1-0.20261210040359-bb2d5cc656be
+	github.com/urmzd/humagen-sdk v0.79.1-0.20261210040752-86bbb995dd06
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect

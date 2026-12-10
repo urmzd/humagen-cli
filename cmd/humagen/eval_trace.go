@@ -8,7 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/urmzd/humagen-sdk/orchestration/evaltrace"
+	evaltrace "github.com/urmzd/humagen-sdk/eval/trace"
 	"github.com/urmzd/humagen-sdk/orchestration/event"
 )
 

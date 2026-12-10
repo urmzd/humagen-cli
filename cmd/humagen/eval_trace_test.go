@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/urmzd/humagen-sdk/orchestration/evaltrace"
+	evaltrace "github.com/urmzd/humagen-sdk/eval/trace"
 )
 
 func TestTraceCommandsImportInspectAndFork(t *testing.T) {
