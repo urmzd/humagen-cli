@@ -98,14 +98,15 @@ func warnUnsetToken(cmd *cobra.Command, s selection) {
 	}
 }
 
-// signInReply matches the error of an authenticated call that the server
-// answered with a redirect to sign-in or a refusal.
-var signInReply = regexp.MustCompile(`^server returned (3\d\d|401|403)\b`)
+// forbiddenReply matches an authenticated call the server refused with 403.
+// The SDK reports redirects and 401 as ErrSignInRequired, and keeps 403 a
+// plain error because the caller may be signed in without the permission.
+var forbiddenReply = regexp.MustCompile(`^server returned 403\b`)
 
 // authError explains an authenticated call that the server refused for want
 // of sign-in or a token, naming an unset token variable.
 func authError(s selection, err error) error {
-	if err == nil || (!errors.Is(err, platformclient.ErrSignInRequired) && !signInReply.MatchString(err.Error())) {
+	if err == nil || (!errors.Is(err, platformclient.ErrSignInRequired) && !forbiddenReply.MatchString(err.Error())) {
 		return err
 	}
 	switch {
@@ -133,10 +134,6 @@ func requireServing(s selection) error {
 	return fmt.Errorf("%s: server is %s", s.label(), s.status.Status)
 }
 
-// readinessMismatch matches the errors of a readiness probe that something
-// other than a Humagen server answered.
-var readinessMismatch = regexp.MustCompile(`^(readiness: \d{3}\b|endpoint did not return a Humagen readiness report|invalid Humagen readiness status|inconsistent Humagen readiness status)`)
-
 // serverError explains a failed readiness probe: a server that is not
 // running or cannot be reached, or an address that something other than a
 // Humagen server answers.
@@ -154,13 +151,13 @@ func serverError(name string, target serverTarget, err error) error {
 			cause = op.Err
 		}
 		return fmt.Errorf("cannot reach %s at %s (%v)", name, target.URL, cause)
-	case readinessMismatch.MatchString(err.Error()) && name == "local":
+	case errors.Is(err, platformclient.ErrNotHumagenServer) && name == "local":
 		host := target.URL
 		if u, perr := url.Parse(target.URL); perr == nil {
 			host = u.Host
 		}
 		return fmt.Errorf("%s is taken by something that is not a Humagen server (%w); set HUMAGEN_LOCAL_URL to another loopback port, such as http://127.0.0.1:8090", host, err)
-	case readinessMismatch.MatchString(err.Error()):
+	case errors.Is(err, platformclient.ErrNotHumagenServer):
 		return fmt.Errorf("%s does not answer as a Humagen server (%w); check the address with humagen context list", label, err)
 	}
 	return fmt.Errorf("%s: %w", label, err)
