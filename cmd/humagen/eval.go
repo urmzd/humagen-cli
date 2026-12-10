@@ -76,9 +76,12 @@ func newEvalRunCmd(ctx context.Context) *cobra.Command {
 	var f evalRunFlags
 
 	cmd := &cobra.Command{
-		Use:   "run",
-		Short: "Run eval flows over an experiment corpus",
-		Long: `Run eval flows over an experiment corpus.
+		Use:   "run [SUITE]",
+		Args:  cobra.MaximumNArgs(1),
+		Short: "Start a saved server suite or run a local experiment corpus",
+		Long: `Pass a suite name to start the evaluation on the selected Humagen server.
+
+With local corpus flags, run eval flows over an experiment corpus.
 
 Settings come from a suite manifest (--manifest, or ./` + harness.ManifestFile + ` when
 --experiments-dir is not given) and are overridden by the flags that are set.
@@ -108,6 +111,20 @@ result, with exit status 3 when nothing failed for real but more than
 with --resume), and with exit status 2 when the manifest or corpus is invalid.`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 1 {
+				if cmd.Flags().NFlag() > 0 {
+					return fmt.Errorf("server suite execution takes the suite name alone; select its server with humagen context use")
+				}
+				client, _, _, _, err := selectedServer(cmd, true)
+				if err != nil {
+					return err
+				}
+				result, err := client.RunSuite(cmd.Context(), args[0])
+				if err != nil {
+					return err
+				}
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
+			}
 			return runEval(ctx, cmd, f)
 		},
 	}

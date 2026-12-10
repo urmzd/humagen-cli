@@ -1,0 +1,160 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"time"
+
+	"github.com/gofrs/flock"
+	"github.com/spf13/cobra"
+	"github.com/urmzd/humagen-sdk/platformclient"
+)
+
+type serverTarget struct {
+	URL      string `json:"url"`
+	TokenEnv string `json:"token_env,omitempty"`
+}
+type contextConfig struct {
+	Active  string                  `json:"active"`
+	Servers map[string]serverTarget `json:"servers"`
+}
+
+func contextDirectory() (string, error) {
+	if dir := os.Getenv("HUMAGEN_CLI_HOME"); dir != "" {
+		return dir, nil
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "humagen-cli"), nil
+}
+func readContexts(dir string) (contextConfig, error) {
+	cfg := contextConfig{Active: "local", Servers: map[string]serverTarget{}}
+	data, err := os.ReadFile(filepath.Join(dir, "contexts.json"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return cfg, err
+	}
+	if err == nil {
+		if err = json.Unmarshal(data, &cfg); err != nil {
+			return cfg, err
+		}
+	}
+	if cfg.Servers == nil {
+		cfg.Servers = map[string]serverTarget{}
+	}
+	address := os.Getenv("HUMAGEN_LOCAL_URL")
+	if address == "" {
+		address = "http://127.0.0.1:8080"
+	}
+	cfg.Servers["local"] = serverTarget{URL: address}
+	if _, ok := cfg.Servers[cfg.Active]; !ok {
+		return cfg, fmt.Errorf("unknown active context %q", cfg.Active)
+	}
+	return cfg, nil
+}
+
+func changeContext(ctx context.Context, update func(*contextConfig) error) error {
+	dir, err := contextDirectory()
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	lock := flock.New(filepath.Join(dir, "contexts.lock"))
+	ok, err := lock.TryLockContext(ctx, 50*time.Millisecond)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("could not lock CLI contexts")
+	}
+	defer func() { _ = lock.Close() }()
+	cfg, err := readContexts(dir)
+	if err != nil {
+		return err
+	}
+	if err = update(&cfg); err != nil {
+		return err
+	}
+	delete(cfg.Servers, "local")
+	file, err := os.CreateTemp(dir, ".contexts-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(file.Name()) }()
+	err = json.NewEncoder(file).Encode(cfg)
+	if err = errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), filepath.Join(dir, "contexts.json"))
+}
+
+var contextName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]*$`)
+var tokenVariable = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+
+func newContextCmd() *cobra.Command {
+	root := &cobra.Command{Use: "context", Short: "Select the Humagen server for workspace commands"}
+	var tokenEnv string
+	add := &cobra.Command{Use: "add NAME URL", Short: "Save a server address", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
+		name, address := args[0], args[1]
+		if !contextName.MatchString(name) || name == "local" {
+			return fmt.Errorf("invalid or reserved context name %q", name)
+		}
+		if tokenEnv != "" && !tokenVariable.MatchString(tokenEnv) {
+			return fmt.Errorf("invalid token environment variable")
+		}
+		if _, err := platformclient.New(address, ""); err != nil {
+			return err
+		}
+		return changeContext(cmd.Context(), func(c *contextConfig) error {
+			if _, exists := c.Servers[name]; exists {
+				return fmt.Errorf("context %q already exists", name)
+			}
+			c.Servers[name] = serverTarget{URL: address, TokenEnv: tokenEnv}
+			return nil
+		})
+	}}
+	add.Flags().StringVar(&tokenEnv, "token-env", "", "Environment variable containing this server's API token")
+	use := &cobra.Command{Use: "use NAME", Short: "Select a saved server", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		return changeContext(cmd.Context(), func(c *contextConfig) error {
+			if _, ok := c.Servers[args[0]]; !ok {
+				return fmt.Errorf("unknown context %q", args[0])
+			}
+			c.Active = args[0]
+			return nil
+		})
+	}}
+	list := &cobra.Command{Use: "list", Short: "List saved servers", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		dir, err := contextDirectory()
+		if err != nil {
+			return err
+		}
+		cfg, err := readContexts(dir)
+		if err != nil {
+			return err
+		}
+		var names []string
+		for name := range cfg.Servers {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			marker := " "
+			if name == cfg.Active {
+				marker = "*"
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "%s %s  %s\n", marker, name, cfg.Servers[name].URL)
+		}
+		return nil
+	}}
+	root.AddCommand(add, use, list)
+	return root
+}
