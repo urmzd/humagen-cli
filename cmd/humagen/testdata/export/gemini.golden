@@ -4,7 +4,7 @@ name: tidy
 description: Tidy up text files.
 license: MIT
 metadata:
-  generated-by: saige export
+  generated-by: humagen export
   owner: docs
 ---
 
@@ -32,7 +32,7 @@ Answer briefly.
 == .gemini/settings.json ==
 {
   "mcpServers": {
-    "saige-helper": {
+    "humagen-helper": {
       "command": "humagen-mcp",
       "args": [
         "--agents-dir",

@@ -19,7 +19,7 @@ import (
 	"github.com/spf13/pflag"
 	"github.com/urmzd/humagen-sdk/agent"
 	"github.com/urmzd/humagen-sdk/agent/skills"
-	"github.com/urmzd/humagen-sdk/agent/tui"
+	"github.com/urmzd/humagen-cli/internal/tui"
 	"github.com/urmzd/humagen-sdk/agent/types"
 )
 
@@ -158,7 +158,7 @@ func openWorkbenchAssistant(ctx context.Context, flags *commonFlags, menu *termi
 	}
 	a, err := agent.New(agent.Config{
 		Name: cliName,
-		SystemPrompt: *flags.system + "\nYou help the user manage Humagen. Load the matching bundled skill and use saige_command_help to check command syntax. " +
+		SystemPrompt: *flags.system + "\nYou help the user manage Humagen. Load the matching bundled skill and use humagen_command_help to check command syntax. " +
 			"Give the user a specific slash command to run locally. Ask for missing inputs. Never claim a command ran unless you have its result.",
 		Tools: types.NewToolRegistry(workbenchHelpTool{menu.root}),
 	}, agent.WithPreset(bundle), skills.WithSkills(menu.catalog, nil))
@@ -452,12 +452,12 @@ type workbenchHelpTool struct{ root *workbenchCommand }
 
 func (w workbenchHelpTool) Definition() types.ToolDef {
 	return types.ToolDef{
-		Name: "saige_command_help", Description: "Read usage and flags for a Saige command without running it.",
+		Name: "humagen_command_help", Description: "Read usage and flags for a humagen command without running it.",
 		Capability: types.ToolCapabilityRead,
 		Parameters: types.ParameterSchema{
 			Type: types.SchemaObject, Required: []string{workbenchCommandArg},
 			Properties: map[string]types.PropertyDef{
-				workbenchCommandArg: {Type: types.SchemaString, Description: "Command path without saige, such as evals run. Use an empty string for the command index."},
+				workbenchCommandArg: {Type: types.SchemaString, Description: "Command path without humagen, such as evals run. Use an empty string for the command index."},
 			},
 		},
 	}
@@ -471,7 +471,7 @@ func (w workbenchHelpTool) Execute(_ context.Context, args map[string]any) (stri
 	words := strings.Fields(command)
 	node, matched := w.root.match(words)
 	if matched != len(words) {
-		return "", errors.New("unknown Saige command")
+		return "", errors.New("unknown humagen command")
 	}
 	return node.help(), nil
 }

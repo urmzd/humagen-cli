@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	saigemcp "github.com/urmzd/humagen-sdk/agent/mcp"
+	sdkmcp "github.com/urmzd/humagen-sdk/agent/mcp"
 	agenttypes "github.com/urmzd/humagen-sdk/agent/types"
 )
 
@@ -16,14 +16,14 @@ const mcpToolTimeout = 30 * time.Second
 // mcpTools returns mcp_probe and mcp_catalog over the servers of an MCP
 // configuration file. A caller can only name a configured server: the tools
 // never connect to an address or start a command the caller supplies.
-func mcpTools(specs []saigemcp.ServerSpec) []agenttypes.Tool {
-	byName := make(map[string]saigemcp.ServerSpec, len(specs))
+func mcpTools(specs []sdkmcp.ServerSpec) []agenttypes.Tool {
+	byName := make(map[string]sdkmcp.ServerSpec, len(specs))
 	names := make([]string, 0, len(specs))
 	for _, s := range specs {
 		byName[s.Name] = s
 		names = append(names, s.Name)
 	}
-	lookup := func(args map[string]any) (saigemcp.ServerSpec, error) {
+	lookup := func(args map[string]any) (sdkmcp.ServerSpec, error) {
 		name, _ := args["server"].(string)
 		spec, ok := byName[name]
 		if !ok {
@@ -52,7 +52,7 @@ func mcpTools(specs []saigemcp.ServerSpec) []agenttypes.Tool {
 				if err != nil {
 					return "", err
 				}
-				targets = []saigemcp.ServerSpec{spec}
+				targets = []sdkmcp.ServerSpec{spec}
 			}
 			type result struct {
 				Server string `json:"server"`
@@ -68,7 +68,7 @@ func mcpTools(specs []saigemcp.ServerSpec) []agenttypes.Tool {
 			out := make([]result, 0, len(targets))
 			for _, spec := range targets {
 				pctx, cancel := context.WithTimeout(ctx, mcpToolTimeout)
-				r := saigemcp.Probe(pctx, spec)
+				r := sdkmcp.Probe(pctx, spec)
 				cancel()
 				out = append(out, result{Server: spec.Name, OK: r.OK, Kind: string(r.Kind), Message: r.Message,
 					ToolCount: r.ToolCount, Tools: r.Tools, LatencyMs: r.Latency.Milliseconds(), Status: r.Status})
@@ -96,7 +96,7 @@ func mcpTools(specs []saigemcp.ServerSpec) []agenttypes.Tool {
 			}
 			cctx, cancel := context.WithTimeout(ctx, mcpToolTimeout)
 			defer cancel()
-			c, err := saigemcp.Connect(cctx, spec)
+			c, err := sdkmcp.Connect(cctx, spec)
 			if err != nil {
 				return "", fmt.Errorf("connect to %s: %w", spec.Name, err)
 			}

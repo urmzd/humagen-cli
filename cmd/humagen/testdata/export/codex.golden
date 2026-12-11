@@ -4,7 +4,7 @@ name: tidy
 description: Tidy up text files.
 license: MIT
 metadata:
-  generated-by: saige export
+  generated-by: humagen export
   owner: docs
 ---
 
@@ -21,7 +21,7 @@ You are a careful helper.
 Answer briefly.
 '''
 == .codex/config.toml ==
-[mcp_servers.saige-helper]
+[mcp_servers.humagen-helper]
 command = "humagen-mcp"
 args = ["--agents-dir", "$PROJECT/agents", "--agent", "helper", "--root", "$PROJECT", "--tools", "none"]
-env_vars = ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_LOCATION", "GOOGLE_CLOUD_PROJECT", "GOOGLE_GENAI_USE_VERTEXAI", "OLLAMA_HOST", "OPENAI_API_KEY", "SAIGE_CATALOG"]
+env_vars = ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_LOCATION", "GOOGLE_CLOUD_PROJECT", "GOOGLE_GENAI_USE_VERTEXAI", "OLLAMA_HOST", "OPENAI_API_KEY", "HUMAGEN_CATALOG"]

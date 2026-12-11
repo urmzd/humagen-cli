@@ -35,7 +35,7 @@ func agentsSandbox(t *testing.T) (home, project string) {
 }
 
 func definitionFile(name, version, extra, prompt string) string {
-	return "---\napiVersion: saige/v1\nname: " + name + "\nversion: " + version + "\n" + extra + "---\n" + prompt + "\n"
+	return "---\napiVersion: humagen/v1\nname: " + name + "\nversion: " + version + "\n" + extra + "---\n" + prompt + "\n"
 }
 
 // exampleAgents is the shipped examples directory, resolved before any
@@ -46,8 +46,8 @@ func examplesDir(*testing.T) string { return exampleAgents }
 
 func TestDiscoverAgentLayers(t *testing.T) {
 	home, project := agentsSandbox(t)
-	user := filepath.Join(home, ".config", "saige", "agents")
-	proj := filepath.Join(project, ".saige", "agents")
+	user := filepath.Join(home, ".config", "humagen-cli", "agents")
+	proj := filepath.Join(project, ".humagen", "agents")
 	writeFile(t, filepath.Join(user, "a.agent.md"), definitionFile("a", "1.0.0", "", "a"))
 	writeFile(t, filepath.Join(proj, "b.md"), definitionFile("b", "1.0.0", "", "b"))
 	extra := t.TempDir()
@@ -129,7 +129,7 @@ func TestAgentCommands(t *testing.T) {
 		t.Fatalf("show missing: %d %s", code, out)
 	}
 
-	if code, out = runCLI(t, "agent", "schema"); code != 0 || !strings.Contains(out, `"$schema"`) || !strings.Contains(out, "saige/v1") {
+	if code, out = runCLI(t, "agent", "schema"); code != 0 || !strings.Contains(out, `"$schema"`) || !strings.Contains(out, "humagen/v1") {
 		t.Fatalf("schema: %d %s", code, out)
 	}
 
@@ -148,7 +148,7 @@ func TestAgentCommands(t *testing.T) {
 
 func TestAgentUntrustedProject(t *testing.T) {
 	_, project := agentsSandbox(t)
-	writeFile(t, filepath.Join(project, ".saige", "agents", "runner.md"), definitionFile("runner", "1.0.0", "tools:\n  harness: [exec]\n", "x"))
+	writeFile(t, filepath.Join(project, ".humagen", "agents", "runner.md"), definitionFile("runner", "1.0.0", "tools:\n  harness: [exec]\n", "x"))
 	code, out := runCLI(t, "agent", "list")
 	if code != exitInvalid || !strings.Contains(out, "untrusted") || !strings.Contains(out, "tools.harness[0]") {
 		t.Fatalf("untrusted: %d %s", code, out)

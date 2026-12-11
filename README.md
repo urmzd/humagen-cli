@@ -80,7 +80,7 @@ Use `humagen workbench` for the existing local harness interface.
 
 ## Examples
 
-- [Review harness](examples/agents/review.saige.yml) defines the entry point and delegates to a repository steward.
+- [Review harness](examples/agents/review.humagen.yml) defines the entry point and delegates to a repository steward.
 - [Assistant definition](examples/agents/assistant.agent.md) shows an agent that can run on its own.
 
 ## Usage

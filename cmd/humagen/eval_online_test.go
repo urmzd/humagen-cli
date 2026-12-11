@@ -73,14 +73,14 @@ func TestOpenEvalStoreRejectsTenantForDirectory(t *testing.T) {
 	}
 }
 
-// freshEvalDSN creates an empty database on SAIGE_TEST_POSTGRES_DSN's server
+// freshEvalDSN creates an empty database on HUMAGEN_TEST_POSTGRES_DSN's server
 // and returns its URL, so these tests never race other packages that
 // truncate agent tables. It skips when the variable is unset.
 func freshEvalDSN(t *testing.T) string {
 	t.Helper()
-	dsn := os.Getenv("SAIGE_TEST_POSTGRES_DSN")
+	dsn := os.Getenv("HUMAGEN_TEST_POSTGRES_DSN")
 	if dsn == "" {
-		t.Skip("SAIGE_TEST_POSTGRES_DSN not set; skipping PostgreSQL test")
+		t.Skip("HUMAGEN_TEST_POSTGRES_DSN not set; skipping PostgreSQL test")
 	}
 	ctx := context.Background()
 	admin, err := pgxpool.New(ctx, dsn)
@@ -88,7 +88,7 @@ func freshEvalDSN(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(admin.Close)
-	name := "saige_cli_eval_" + strings.ToLower(rand.Text()[:12])
+	name := "humagen_cli_eval_" + strings.ToLower(rand.Text()[:12])
 	if _, err := admin.Exec(ctx, `CREATE DATABASE `+name); err != nil {
 		t.Fatal(err)
 	}

@@ -135,8 +135,8 @@ func TestServeWireGoldens(t *testing.T) {
 	}{
 		{name: "v2 by default", golden: "events_v2.golden", version: "2"},
 		{name: "v1 by query", query: "?wire=1", golden: "events_v1.golden", version: "1"},
-		{name: "v1 by Accept", header: map[string]string{"Accept": "text/event-stream, application/vnd.saige.events+json;v=1"}, golden: "events_v1.golden", version: "1"},
-		{name: "v2 by Accept", header: map[string]string{"Accept": "application/vnd.saige.events+json; v=2"}, golden: "events_v2.golden", version: "2"},
+		{name: "v1 by Accept", header: map[string]string{"Accept": "text/event-stream, application/vnd.humagen.events+json;v=1"}, golden: "events_v1.golden", version: "1"},
+		{name: "v2 by Accept", header: map[string]string{"Accept": "application/vnd.humagen.events+json; v=2"}, golden: "events_v2.golden", version: "2"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -197,8 +197,8 @@ func TestServeWireNegotiationErrors(t *testing.T) {
 	}{
 		{name: "unknown query version", query: "?wire=3", want: http.StatusBadRequest},
 		{name: "query is not a number", query: "?wire=v2", want: http.StatusBadRequest},
-		{name: "unknown Accept version", accept: "application/vnd.saige.events+json;v=9", want: http.StatusNotAcceptable},
-		{name: "query wins over Accept", query: "?wire=2", accept: "application/vnd.saige.events+json;v=9", want: http.StatusOK},
+		{name: "unknown Accept version", accept: "application/vnd.humagen.events+json;v=9", want: http.StatusNotAcceptable},
+		{name: "query wins over Accept", query: "?wire=2", accept: "application/vnd.humagen.events+json;v=9", want: http.StatusOK},
 		{name: "other Accept types are ignored", accept: "text/event-stream", want: http.StatusOK},
 	}
 	for _, tt := range tests {
@@ -267,7 +267,7 @@ func TestServeTurnBodyRefusals(t *testing.T) {
 		},
 		{
 			name:   "unknown artifact ref",
-			body:   `{"parts":[{"type":"image","source":{"media_type":"image/png","ref":"saige-artifact://` + strings.Repeat("a", 64) + `"}}]}`,
+			body:   `{"parts":[{"type":"image","source":{"media_type":"image/png","ref":"humagen-artifact://` + strings.Repeat("a", 64) + `"}}]}`,
 			status: http.StatusBadRequest, code: codeArtifactMissing,
 		},
 		{
@@ -450,7 +450,7 @@ func TestServeExternalizesLargeOutput(t *testing.T) {
 	if strings.Contains(v2, `"data":"eHh4`) {
 		t.Fatal("v2 stream carries bytes over the inline limit")
 	}
-	refs := regexp.MustCompile(`saige-artifact://([0-9a-f]{64})`).FindAllStringSubmatch(v2, -1)
+	refs := regexp.MustCompile(`humagen-artifact://([0-9a-f]{64})`).FindAllStringSubmatch(v2, -1)
 	if len(refs) < 2 {
 		t.Fatalf("v2 stream names %d artifacts, want the tool image and the produced image:\n%s", len(refs), v2)
 	}
@@ -468,7 +468,7 @@ func TestServeExternalizesLargeOutput(t *testing.T) {
 	}
 
 	_, v1 := f.stream(sid, tid, "?wire=1", nil)
-	if !strings.Contains(v1, `"uri":"saige-artifact://`) {
+	if !strings.Contains(v1, `"uri":"humagen-artifact://`) {
 		t.Errorf("v1 tool result does not name the artifact by URI:\n%s", v1)
 	}
 	if !strings.Contains(v1, "wire_unrepresentable") {
@@ -476,7 +476,7 @@ func TestServeExternalizesLargeOutput(t *testing.T) {
 	}
 
 	_, agui := f.stream(sid, tid, "?format=agui", nil)
-	if !strings.Contains(agui, `"name":"saige.media"`) || !strings.Contains(agui, `"url":"/v1/sessions/`+sid+`/artifacts/`) {
+	if !strings.Contains(agui, `"name":"humagen.media"`) || !strings.Contains(agui, `"url":"/v1/sessions/`+sid+`/artifacts/`) {
 		t.Errorf("AG-UI stream does not link the media:\n%s", agui)
 	}
 }

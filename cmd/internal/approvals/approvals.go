@@ -29,7 +29,7 @@ import (
 )
 
 // EnvDir overrides the store directory.
-const EnvDir = "SAIGE_APPROVALS_DIR"
+const EnvDir = "HUMAGEN_APPROVALS_DIR"
 
 // Errors the store returns.
 var (
@@ -105,8 +105,8 @@ type Store struct {
 	now func() time.Time
 }
 
-// DefaultDir is $SAIGE_APPROVALS_DIR, else $XDG_STATE_HOME/saige/approvals,
-// else ~/.local/state/saige/approvals.
+// DefaultDir is $HUMAGEN_APPROVALS_DIR, else $XDG_STATE_HOME/humagen-cli/approvals,
+// else ~/.local/state/humagen-cli/approvals.
 func DefaultDir(getenv func(string) string) string {
 	if d := getenv(EnvDir); d != "" {
 		return d
@@ -119,7 +119,7 @@ func DefaultDir(getenv func(string) string) string {
 		}
 		state = filepath.Join(home, ".local", "state")
 	}
-	return filepath.Join(state, "saige", "approvals")
+	return filepath.Join(state, "humagen-cli", "approvals")
 }
 
 // Open returns the store at dir, creating it private to the user.

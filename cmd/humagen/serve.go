@@ -64,19 +64,19 @@ envelope. Approvals and cancellation are POST endpoints.
 A turn's parts use the shared part codec, for example:
 
   {"parts": [{"type": "text", "text": "What is in this image?"},
-             {"type": "image", "source": {"media_type": "image/png", "ref": "saige-artifact://<sha256>"}}]}
+             {"type": "image", "source": {"media_type": "image/png", "ref": "humagen-artifact://<sha256>"}}]}
 
 Media is sent as inline data (up to 256 KiB per part), an https URI, or the
 ref of an upload to the session. Vendor file IDs are refused. The older
 {"message": "<text>"} body still works and is deprecated.
 
 Events use wire version 2 unless the client asks for version 1 with
-?wire=1 or "Accept: application/vnd.saige.events+json;v=1". Media over the
+?wire=1 or "Accept: application/vnd.humagen.events+json;v=1". Media over the
 inline limit in a run's output is stored in the session's artifacts and sent
 as its ref.
 
 The server binds to localhost by default. Binding to another address
-requires a bearer token (--token or SAIGE_SERVE_TOKEN). An approval nobody
+requires a bearer token (--token or HUMAGEN_SERVE_TOKEN). An approval nobody
 answers within --approval-timeout is denied.
 
 An approval may carry a grant, so later calls it covers run without asking
@@ -91,7 +91,7 @@ tools. --deny-after stops asking about a tool after that many denials.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cf := persistentFlagVars
 			if token == "" {
-				token = os.Getenv("SAIGE_SERVE_TOKEN")
+				token = os.Getenv("HUMAGEN_SERVE_TOKEN")
 			}
 			if err := checkServeAddr(addr, token); err != nil {
 				return err
@@ -170,7 +170,7 @@ tools. --deny-after stops asking about a tool after that many denials.`,
 	}
 	f := cmd.Flags()
 	f.StringVar(&addr, "addr", "127.0.0.1:8787", "Listen address")
-	f.StringVar(&token, "token", "", "Bearer token required on every request (default $SAIGE_SERVE_TOKEN)")
+	f.StringVar(&token, "token", "", "Bearer token required on every request (default $HUMAGEN_SERVE_TOKEN)")
 	f.DurationVar(&approvalTimeout, "approval-timeout", 10*time.Minute, "Deny an approval that gets no decision within this time")
 	f.DurationVar(&idleTTL, "idle-ttl", time.Hour, "Drop a session that has had no running turn for this long")
 	f.StringSliceVar(&packs, "tools", nil, "Tool packs to enable: fs, fs-write, fetch, bash")
@@ -229,7 +229,7 @@ func checkServeAddr(addr, token string) error {
 	if token != "" || isLoopbackHost(host) {
 		return nil
 	}
-	return fmt.Errorf("--addr %s is not a loopback address; set --token or SAIGE_SERVE_TOKEN to serve beyond localhost", addr)
+	return fmt.Errorf("--addr %s is not a loopback address; set --token or HUMAGEN_SERVE_TOKEN to serve beyond localhost", addr)
 }
 
 // buildPackTools builds the opt-in tool packs named in packs. The fs and

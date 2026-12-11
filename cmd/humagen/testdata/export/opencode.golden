@@ -4,7 +4,7 @@ name: tidy
 description: Tidy up text files.
 license: MIT
 metadata:
-  generated-by: saige export
+  generated-by: humagen export
   owner: docs
 ---
 
@@ -30,7 +30,7 @@ Answer briefly.
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "saige-helper": {
+    "humagen-helper": {
       "type": "local",
       "command": [
         "humagen-mcp",

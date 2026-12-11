@@ -54,7 +54,7 @@ func hostedEmbedder(embed func(ctx context.Context, texts []string) ([][]float32
 
 // resolveEmbedder creates a VariantEmbedder from the resolved embed provider
 // flags. The embed provider follows --provider unless --embed-provider (or
-// SAIGE_EMBED_PROVIDER) overrides it.
+// HUMAGEN_EMBED_PROVIDER) overrides it.
 func resolveEmbedder(ctx context.Context, cf *commonFlags) (ragtypes.VariantEmbedder, kgtypes.Embedder, error) {
 	name := cf.resolvedEmbedProvider()
 	embedModel := cf.resolvedEmbedModel()

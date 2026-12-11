@@ -25,7 +25,7 @@ import (
 const (
 	defaultAddr     = "127.0.0.1:8765"
 	defaultPath     = "/mcp"
-	defaultTokenEnv = "SAIGE_MCP_TOKEN" //nolint:gosec // the name of the variable, not a credential
+	defaultTokenEnv = "HUMAGEN_MCP_TOKEN" //nolint:gosec // the name of the variable, not a credential
 	// minTokenLength rejects tokens short enough to guess.
 	minTokenLength = 16
 	// maxRequestBody bounds one JSON-RPC request.

@@ -103,7 +103,7 @@ func (c *acpTestClient) snapshot() ([]acp.SessionUpdate, []acp.RequestPermission
 	return append([]acp.SessionUpdate(nil), c.updates...), append([]acp.RequestPermissionRequest(nil), c.permissions...)
 }
 
-// acpFixture is a saige ACP server connected to the SDK's client over
+// acpFixture is a humagen ACP server connected to the SDK's client over
 // in-memory pipes.
 type acpFixture struct {
 	t      *testing.T
@@ -717,15 +717,15 @@ func TestACPMediaBlock(t *testing.T) {
 			want: func(b acp.ContentBlock) bool { return b.Image != nil && b.Image.MimeType == "image/png" }},
 		{name: "inline audio", part: types.Audio(types.Bytes("audio/wav", []byte("RIFF"))),
 			want: func(b acp.ContentBlock) bool { return b.Audio != nil }},
-		{name: "artifact ref", part: types.ImageOutPart{Source: types.Artifact("saige-artifact://ab", "image/png")},
+		{name: "artifact ref", part: types.ImageOutPart{Source: types.Artifact("humagen-artifact://ab", "image/png")},
 			want: func(b acp.ContentBlock) bool {
-				return b.ResourceLink != nil && b.ResourceLink.Uri == "saige-artifact://ab" && *b.ResourceLink.MimeType == "image/png"
+				return b.ResourceLink != nil && b.ResourceLink.Uri == "humagen-artifact://ab" && *b.ResourceLink.MimeType == "image/png"
 			}},
 		{name: "inline document is an embedded blob", part: types.Document(types.Bytes("application/pdf", []byte("%PDF"))),
 			want: func(b acp.ContentBlock) bool {
 				r := b.Resource
 				return r != nil && r.Resource.BlobResourceContents != nil && r.Resource.BlobResourceContents.Blob == "JVBERg==" &&
-					strings.HasPrefix(r.Resource.BlobResourceContents.Uri, "saige-artifact://")
+					strings.HasPrefix(r.Resource.BlobResourceContents.Uri, "humagen-artifact://")
 			}},
 		{name: "unresolved", part: types.VideoOutPart{Source: types.Source{MediaType: "video/mp4", Unresolved: "storage full"}},
 			want: func(b acp.ContentBlock) bool { return b.Text != nil && strings.Contains(b.Text.Text, "storage full") }},

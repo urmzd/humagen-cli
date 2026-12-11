@@ -282,7 +282,7 @@ func writeFileNoLinks(root *os.Root, name string, data []byte, mode os.FileMode,
 	var temp string
 	var file *os.File
 	for range destinationCheckAttempts {
-		temp = ".saige-" + rand.Text() + ".tmp"
+		temp = ".humagen-" + rand.Text() + ".tmp"
 		var err error
 		file, err = root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 		if errors.Is(err, fs.ErrExist) {
@@ -527,7 +527,7 @@ func setJSONPath(doc []byte, path []string, val json.RawMessage) ([]byte, error)
 var tomlHeaderRE = regexp.MustCompile(`^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$`)
 
 // mergeTOMLTable replaces the table named by key (such as
-// mcp_servers.saige-helper) and its sub-tables with block, or appends
+// mcp_servers.humagen-helper) and its sub-tables with block, or appends
 // block, leaving every other line of the file as it was. A file that
 // already defines the table's parent inline or with dotted keys at the top
 // level is refused, since adding the table would define it twice.

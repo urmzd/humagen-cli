@@ -33,7 +33,7 @@ func newUpdateCmd() *cobra.Command {
 	var check bool
 	cmd := &cobra.Command{
 		Use:   "update",
-		Short: "Self-update saige to the latest release",
+		Short: "Self-update humagen to the latest release",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			exe, err := os.Executable()
 			if err != nil {
@@ -132,7 +132,7 @@ func (u *updater) run(ctx context.Context, current string, checkOnly bool) error
 
 	// The temp file lives next to the binary so the final rename stays on one
 	// filesystem and is atomic.
-	tmp, err := os.CreateTemp(filepath.Dir(u.exe), ".saige-update-*")
+	tmp, err := os.CreateTemp(filepath.Dir(u.exe), ".humagen-update-*")
 	if err != nil {
 		return fmt.Errorf("creating temp file: %w", err)
 	}

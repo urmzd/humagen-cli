@@ -22,7 +22,7 @@ import (
 	"github.com/urmzd/humagen-sdk/tools"
 )
 
-// Harnesses saige exports to and launches.
+// Harnesses humagen exports to and launches.
 const (
 	harnessClaude   = "claude"
 	harnessCodex    = "codex"
@@ -40,7 +40,7 @@ var exportHarnesses = []string{harnessClaude, harnessCodex, harnessGemini, harne
 // export may replace them and never a skill someone else wrote.
 const (
 	exportedByKey   = "generated-by"
-	exportedByValue = "saige export"
+	exportedByValue = "humagen export"
 )
 
 // exportFlags are the flags export and launch share.
@@ -62,7 +62,7 @@ func addExportFlags(cmd *cobra.Command, f *exportFlags) {
 	fl.BoolVar(&f.dryRun, "dry-run", false, "Print what would change, with diffs, and write nothing")
 	fl.BoolVar(&f.diff, "diff", false, "Print the diff of every changed file")
 	fl.BoolVar(&f.force, "force", false, "Replace a skill of the same name that humagen export did not write")
-	fl.StringVar(&f.mcpCommand, "mcp-command", "humagen-mcp", "Command the harness runs for the saige MCP server")
+	fl.StringVar(&f.mcpCommand, "mcp-command", "humagen-mcp", "Command the harness runs for the humagen-mcp server")
 }
 
 func newExportCmd(ctx context.Context) *cobra.Command {
@@ -77,7 +77,7 @@ only, to .agents/skills, .claude/skills and .kiro/skills).
 
 Export writes, in the project directory:
 
-  - an MCP server entry, saige-NAME, that runs humagen-mcp --agents-dir DIR
+  - an MCP server entry, humagen-NAME, that runs humagen-mcp --agents-dir DIR
     --agent NAME, so the harness can hand tasks to the humagen agent;
   - the definition's skills, with only the agentskills.io frontmatter
     fields (name, description, license, compatibility, metadata,
@@ -119,7 +119,7 @@ type exportSource struct {
 }
 
 // serverName is the MCP server's name in every harness.
-func (s *exportSource) serverName() string { return "saige-" + s.res.Name }
+func (s *exportSource) serverName() string { return "humagen-" + s.res.Name }
 
 // mcpArgs are humagen-mcp's arguments for the agent.
 func (s *exportSource) mcpArgs() []string {
@@ -282,7 +282,7 @@ func (s *exportSource) plan(plan *exportPlan, harness, base string, f exportFlag
 // environment to MCP servers must forward.
 func passEnv() []string {
 	set := map[string]bool{provider.EnvUseVertex: true, provider.EnvCloudProject: true, provider.EnvCloudLocation: true,
-		"GOOGLE_APPLICATION_CREDENTIALS": true, "OLLAMA_HOST": true, "SAIGE_CATALOG": true}
+		"GOOGLE_APPLICATION_CREDENTIALS": true, "OLLAMA_HOST": true, "HUMAGEN_CATALOG": true}
 	for _, envs := range provider.APIKeyEnv {
 		for _, e := range envs {
 			set[e] = true
@@ -416,7 +416,7 @@ func planSkillPackage(plan *exportPlan, target string, sk skills.Skill, generate
 	return nil
 }
 
-// skillWriter is the generated-by metadata of a SKILL.md: which saige
+// skillWriter is the generated-by metadata of a SKILL.md: which humagen
 // command wrote it, or "" for a skill someone else wrote.
 func skillWriter(raw []byte) string {
 	fm, _, err := skills.ParseSkillFile(raw)
@@ -424,6 +424,10 @@ func skillWriter(raw []byte) string {
 		return ""
 	}
 	meta, _ := fm["metadata"].(map[string]string)
+	// Skills written before the rename to Humagen carry the old command name.
+	if rest, ok := strings.CutPrefix(meta[exportedByKey], "saige "); ok {
+		return "humagen " + rest
+	}
 	return meta[exportedByKey]
 }
 
@@ -639,7 +643,7 @@ func (s *exportSource) codexAgent(plan *exportPlan) []byte {
 	return []byte(b.String())
 }
 
-// opencodeProviders maps saige providers to opencode's provider IDs.
+// opencodeProviders maps SDK providers to opencode's provider IDs.
 var opencodeProviders = map[types.ProviderName]string{provider.Anthropic: "anthropic", provider.OpenAI: "openai", provider.Google: "google", provider.Ollama: "ollama"}
 
 func (s *exportSource) opencodeConfig(plan *exportPlan) map[string]any {

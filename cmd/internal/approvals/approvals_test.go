@@ -127,8 +127,8 @@ func TestDefaultDir(t *testing.T) {
 		want string
 	}{
 		{map[string]string{EnvDir: "/x"}, "/x"},
-		{map[string]string{"XDG_STATE_HOME": "/s", "HOME": "/h"}, "/s/saige/approvals"},
-		{map[string]string{"HOME": "/h"}, "/h/.local/state/saige/approvals"},
+		{map[string]string{"XDG_STATE_HOME": "/s", "HOME": "/h"}, "/s/humagen-cli/approvals"},
+		{map[string]string{"HOME": "/h"}, "/h/.local/state/humagen-cli/approvals"},
 		{map[string]string{}, ""},
 	}
 	for _, tt := range tests {

@@ -12,7 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/urmzd/humagen-sdk/agent/convert"
-	"github.com/urmzd/humagen-sdk/agent/tui"
+	"github.com/urmzd/humagen-cli/internal/tui"
 	agenttypes "github.com/urmzd/humagen-sdk/agent/types"
 	"github.com/urmzd/humagen-sdk/rag"
 	"github.com/urmzd/humagen-sdk/rag/extractor"
@@ -62,15 +62,15 @@ func lazyDescriber(newProvider func() (agenttypes.Provider, error)) agenttypes.E
 	})
 }
 
-// openRAGPipeline connects to the RAG database (--db, then SAIGE_RAG_DB) and
+// openRAGPipeline connects to the RAG database (--db, then HUMAGEN_RAG_DB) and
 // builds the shared pipeline. The returned cleanup closes the pipeline and
 // the pool. withEmbedder is set only for commands that embed (search, ingest).
 func openRAGPipeline(ctx context.Context, dsn string, withEmbedder bool, extra ...rag.Option) (ragtypes.Pipeline, func(), error) {
 	if dsn == "" {
-		dsn = os.Getenv("SAIGE_RAG_DB")
+		dsn = os.Getenv("HUMAGEN_RAG_DB")
 	}
 	if dsn == "" {
-		return nil, nil, errors.New("--db or SAIGE_RAG_DB is required")
+		return nil, nil, errors.New("--db or HUMAGEN_RAG_DB is required")
 	}
 
 	pool, err := connectPostgres(ctx, dsn)
@@ -123,7 +123,7 @@ func newRagSearchCmd(ctx context.Context) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$SAIGE_RAG_DB]")
+	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$HUMAGEN_RAG_DB]")
 	cmd.Flags().StringVar(&query, "query", "", "Search query")
 	cmd.Flags().IntVar(&limit, "limit", 10, "Max results")
 	cmd.Flags().StringVar(&tmplName, "template", "default", "Output template (default|minimal|detailed)")
@@ -163,7 +163,7 @@ func newRagLookupCmd(ctx context.Context) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$SAIGE_RAG_DB]")
+	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$HUMAGEN_RAG_DB]")
 	cmd.Flags().StringVar(&uuid, "uuid", "", "Variant UUID")
 	cmd.Flags().StringVar(&tmplName, "template", "default", "Output template (default|minimal|detailed)")
 
@@ -237,7 +237,7 @@ takes images; the description call is billed to that provider.`,
 		},
 	}
 
-	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$SAIGE_RAG_DB]")
+	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$HUMAGEN_RAG_DB]")
 	cmd.Flags().StringVar(&file, "file", "", "File path to ingest")
 	cmd.Flags().StringVar(&mime, "mime", "", "MIME type (default: from the file extension, else text/plain)")
 	cmd.Flags().BoolVar(&describeImages, "describe-images", false, "Ingest images by a description from --provider and --model")
@@ -276,7 +276,7 @@ func newRagDeleteCmd(ctx context.Context) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$SAIGE_RAG_DB]")
+	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$HUMAGEN_RAG_DB]")
 	cmd.Flags().StringVar(&uuid, "uuid", "", "Document UUID")
 	cmd.Flags().StringVar(&tmplName, "template", "default", "Output template (default|minimal|detailed)")
 

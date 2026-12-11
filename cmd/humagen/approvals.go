@@ -32,9 +32,9 @@ resume:
 
 A grant (once, args, tool or session) covers later calls of the same agent
 run, within the widest scope the agent's definition allows. Held approvals
-live in ` + "$" + approvals.EnvDir + `, else ~/.local/state/saige/approvals.`,
+live in ` + "$" + approvals.EnvDir + `, else ~/.local/state/humagen-cli/approvals.`,
 	}
-	cmd.PersistentFlags().StringVar(&dir, "dir", "", "Approvals directory (default $"+approvals.EnvDir+" or ~/.local/state/saige/approvals)")
+	cmd.PersistentFlags().StringVar(&dir, "dir", "", "Approvals directory (default $"+approvals.EnvDir+" or ~/.local/state/humagen-cli/approvals)")
 	open := func() (*approvals.Store, error) {
 		d := dir
 		if d == "" {

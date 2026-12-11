@@ -1,4 +1,4 @@
-// Command humagen-mcp exposes saige tools over the Model Context Protocol, on
+// Command humagen-mcp exposes SDK tools over the Model Context Protocol, on
 // stdio or streamable HTTP.
 package main
 
@@ -28,7 +28,7 @@ const (
 
 func main() {
 	toolPacks := flag.String("tools", "all", "Comma-separated tool packs to expose: research,kg,eval,mcp,all,none")
-	dbDSN := flag.String("db", os.Getenv("SAIGE_DB"), "PostgreSQL DSN (for KG tools) [$SAIGE_DB]")
+	dbDSN := flag.String("db", os.Getenv("HUMAGEN_DB"), "PostgreSQL DSN (for KG tools) [$HUMAGEN_DB]")
 	searxngURL := flag.String("searxng-url", os.Getenv("SEARXNG_URL"), "SearXNG base URL [$SEARXNG_URL]")
 	root := flag.String("root", ".", "Root directory for file search/read tools")
 	readOnly := flag.Bool("read-only", false, "Omit or deny every mutating tool, including definition-backed agent tools")

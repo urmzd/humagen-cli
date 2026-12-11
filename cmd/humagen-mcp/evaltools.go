@@ -71,7 +71,7 @@ func evalTools() []agenttypes.Tool {
 	run := &agenttypes.ToolFunc{
 		Def: agenttypes.ToolDef{
 			Name:        "eval_run",
-			Description: "Score outputs with saige's deterministic eval scorers and return per-case scores and the aggregate.",
+			Description: "Score outputs with the SDK's deterministic eval scorers and return per-case scores and the aggregate.",
 			Capability:  agenttypes.ToolCapabilityRead,
 			Parameters: agenttypes.ParameterSchema{
 				Type:     agenttypes.SchemaObject,

@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/urmzd/humagen-sdk/agent/skills"
-	"github.com/urmzd/humagen-sdk/agent/tui"
+	"github.com/urmzd/humagen-cli/internal/tui"
 )
 
 func TestWorkbenchCommands(t *testing.T) {
@@ -93,7 +93,7 @@ func TestWorkbenchSelectsVersionedHarnessEntryPoints(t *testing.T) {
 	dir := filepath.Join(project, "agents")
 	writeFile(t, filepath.Join(dir, "coordinator.agent.md"), definitionFile("coordinator", "1.0.0", "", "Lead."))
 	writeFile(t, filepath.Join(dir, "specialist.agent.md"), definitionFile("specialist", "1.0.0", "", "Review."))
-	file := writeFile(t, filepath.Join(project, "review.saige.yml"),
+	file := writeFile(t, filepath.Join(project, "review.humagen.yml"),
 		strings.Replace(cliProfile, "  review: {agent: lead}", "  review: {agent: lead}\n  inspect: {agent: reviewer}", 1))
 
 	catalog, err := skills.NewCatalog(ctx, []skills.SkillSource{
@@ -141,7 +141,7 @@ func TestWorkbenchSelectsVersionedHarnessEntryPoints(t *testing.T) {
 	if command, err := menu.resolve("/profile guide"); err != nil || !strings.Contains(command.Output, "/profile init") {
 		t.Fatalf("profile guide = %+v, %v", command, err)
 	}
-	if command, err := menu.resolve("/profile validate review.saige.yml"); err != nil || command.Run == nil {
+	if command, err := menu.resolve("/profile validate review.humagen.yml"); err != nil || command.Run == nil {
 		t.Fatalf("profile validate = %+v, %v", command, err)
 	}
 	if _, err := menu.resolve("/profile default"); err != nil || next.path != "" {

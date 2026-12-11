@@ -22,8 +22,8 @@ import (
 	"github.com/urmzd/humagen-sdk/tools/exec"
 )
 
-// envTrustProjectAgents trusts the project's .saige/agents directory.
-const envTrustProjectAgents = "SAIGE_TRUST_PROJECT_AGENTS"
+// envTrustProjectAgents trusts the project's .humagen/agents directory.
+const envTrustProjectAgents = "HUMAGEN_TRUST_PROJECT_AGENTS"
 
 // agentFlags are the persistent flags that find agent definitions and the
 // MCP servers they may name.
@@ -34,7 +34,7 @@ var agentFlags = struct {
 
 func addAgentPersistentFlags(cmd *cobra.Command) {
 	pf := cmd.PersistentFlags()
-	pf.StringArrayVar(agentFlags.dirs, "agents-dir", nil, "Directory of agent definitions (repeatable; searched after ~/.config/saige/agents and .saige/agents)")
+	pf.StringArrayVar(agentFlags.dirs, "agents-dir", nil, "Directory of agent definitions (repeatable; searched after ~/.config/humagen-cli/agents and .humagen/agents)")
 	pf.StringVar(agentFlags.mcpConfig, "mcp-config", "", "MCP configuration file (mcpServers) whose servers agent definitions may name")
 }
 
@@ -46,10 +46,10 @@ type agentLayer struct {
 }
 
 // discoverAgentLayers lists the definition directories, lowest precedence
-// first: the user directory, the project's .saige/agents, then each
+// first: the user directory, the project's .humagen/agents, then each
 // --agents-dir. A project directory can arrive with a cloned repository, so
 // it is untrusted (see definition.UntrustedFields) unless
-// SAIGE_TRUST_PROJECT_AGENTS=1 or the same directory is named with
+// HUMAGEN_TRUST_PROJECT_AGENTS=1 or the same directory is named with
 // --agents-dir.
 func discoverAgentLayers(dirs []string, getenv func(string) string) []agentLayer {
 	var layers []agentLayer
@@ -85,8 +85,8 @@ func dirExists(p string) bool {
 	return err == nil && info.IsDir()
 }
 
-// userAgentsDir is $XDG_CONFIG_HOME/saige/agents, defaulting to
-// ~/.config/saige/agents.
+// userAgentsDir is $XDG_CONFIG_HOME/humagen-cli/agents, defaulting to
+// ~/.config/humagen-cli/agents.
 func userAgentsDir(getenv func(string) string) string {
 	dir := getenv("XDG_CONFIG_HOME")
 	if dir == "" {
@@ -96,18 +96,18 @@ func userAgentsDir(getenv func(string) string) string {
 		}
 		dir = filepath.Join(home, ".config")
 	}
-	return filepath.Join(dir, "saige", "agents")
+	return filepath.Join(dir, "humagen-cli", "agents")
 }
 
 // projectAgentsDir walks up from the working directory to the first
-// .saige/agents directory, stopping at a repository root.
+// .humagen/agents directory, stopping at a repository root.
 func projectAgentsDir() string {
 	dir, err := os.Getwd()
 	if err != nil {
 		return ""
 	}
 	for {
-		if candidate := filepath.Join(dir, ".saige", "agents"); dirExists(candidate) {
+		if candidate := filepath.Join(dir, ".humagen", "agents"); dirExists(candidate) {
 			return candidate
 		}
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
@@ -349,7 +349,7 @@ func newAgentCmd(ctx context.Context) *cobra.Command {
 		Short: "Run agents and manage their definitions",
 		Long: "An agent definition is a Markdown file with YAML frontmatter: *.agent.md, or\n" +
 			"any .md file in a directory named agents. Directories are searched lowest\n" +
-			"precedence first: ~/.config/saige/agents, the project's .saige/agents\n" +
+			"precedence first: ~/.config/humagen-cli/agents, the project's .humagen/agents\n" +
 			"(untrusted unless " + envTrustProjectAgents + "=1), then each --agents-dir.\n" +
 			"Run one with humagen agent run NAME[@RANGE] \"question\".",
 	}
@@ -396,7 +396,7 @@ func newAgentListCmd(ctx context.Context) *cobra.Command {
 				return writeJSONTo(w, out)
 			}
 			if len(defs) == 0 {
-				_, err := fmt.Fprintln(w, "no agent definitions found; add *.agent.md files to ~/.config/saige/agents, .saige/agents or --agents-dir")
+				_, err := fmt.Fprintln(w, "no agent definitions found; add *.agent.md files to ~/.config/humagen-cli/agents, .humagen/agents or --agents-dir")
 				return err
 			}
 			tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)

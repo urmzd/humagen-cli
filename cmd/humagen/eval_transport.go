@@ -31,7 +31,7 @@ var evalHostKeys = map[string][]string{
 // Key sources named in eval errors and plans.
 const (
 	envOpenAIKey     = "OPENAI_API_KEY"
-	envEvalAPIKey    = "SAIGE_EVAL_API_KEY" //nolint:gosec // the name of a variable, not a credential
+	envEvalAPIKey    = "HUMAGEN_EVAL_API_KEY" //nolint:gosec // the name of a variable, not a credential
 	envOpenAIBaseURL = "OPENAI_BASE_URL"
 	keySourceFlag    = "--api-key"
 
@@ -39,7 +39,7 @@ const (
 	hostOpenAI = "api.openai.com"
 )
 
-// evalProviderKeys names the key variable each saige provider reads.
+// evalProviderKeys names the key variable each SDK provider reads.
 var evalProviderKeys = map[string]string{
 	providerOpenAI:    envOpenAIKey,
 	providerAnthropic: "ANTHROPIC_API_KEY",
@@ -64,17 +64,17 @@ const baseSourceManifest = "manifest"
 
 // evalKeyEnvPrefix is the prefix of variables a manifest may name with
 // api_key_env for any host the caller chose.
-const evalKeyEnvPrefix = "SAIGE_EVAL_"
+const evalKeyEnvPrefix = "HUMAGEN_EVAL_"
 
 // evalBase resolves the OpenAI-compatible base URL and names where it came
-// from: the caller's explicit value, then $SAIGE_EVAL_API_BASE, then
+// from: the caller's explicit value, then $HUMAGEN_EVAL_API_BASE, then
 // $OPENAI_BASE_URL, then the public OpenAI API.
 func evalBase(explicit string) (base, source string) {
 	switch {
 	case explicit != "":
 		return explicit, "explicit"
-	case os.Getenv("SAIGE_EVAL_API_BASE") != "":
-		return os.Getenv("SAIGE_EVAL_API_BASE"), "SAIGE_EVAL_API_BASE"
+	case os.Getenv("HUMAGEN_EVAL_API_BASE") != "":
+		return os.Getenv("HUMAGEN_EVAL_API_BASE"), "HUMAGEN_EVAL_API_BASE"
 	case os.Getenv(envOpenAIBaseURL) != "":
 		return os.Getenv(envOpenAIBaseURL), envOpenAIBaseURL
 	}
@@ -91,15 +91,15 @@ func evalBaseFor(cfg evalClientConfig) (base, source string) {
 }
 
 // evalAPIKey picks the key for an OpenAI-compatible base URL. The order is
-// an explicit key, the variable the manifest names, $SAIGE_EVAL_API_KEY,
+// an explicit key, the variable the manifest names, $HUMAGEN_EVAL_API_KEY,
 // $OPENAI_API_KEY when the base itself came from $OPENAI_BASE_URL, and then
 // the variable that belongs to the base URL's host. A key for one vendor is
 // never sent to another vendor's host, even when the manifest names it.
 //
-// A manifest may name only the host's own variables or a $SAIGE_EVAL_*
+// A manifest may name only the host's own variables or a $HUMAGEN_EVAL_*
 // variable, so it cannot point api_key_env at an unrelated secret. When the
 // base URL itself came from the manifest, only --api-key and the host's own
-// variables are sent: $SAIGE_EVAL_API_KEY and $SAIGE_EVAL_* variables go
+// variables are sent: $HUMAGEN_EVAL_API_KEY and $HUMAGEN_EVAL_* variables go
 // only to a host the caller chose. It returns the key (empty when none is
 // found) and the name of its source, or the variable that should be set.
 func evalAPIKey(base, baseSource, explicit, keyEnv string) (key, source string, err error) {
@@ -132,17 +132,17 @@ func evalAPIKey(base, baseSource, explicit, keyEnv string) (key, source string, 
 		}
 	}
 	if fromManifest {
-		return "", envEvalAPIKey, fmt.Errorf("no API key for %s: the manifest set base_url, so $SAIGE_EVAL_API_KEY is not sent to it; pass --api-base to confirm the host, or pass --api-key", host)
+		return "", envEvalAPIKey, fmt.Errorf("no API key for %s: the manifest set base_url, so $HUMAGEN_EVAL_API_KEY is not sent to it; pass --api-base to confirm the host, or pass --api-key", host)
 	}
 	if len(envs) > 0 {
-		return "", envs[0], fmt.Errorf("no API key for %s: set $%s, $SAIGE_EVAL_API_KEY, or pass --api-key", host, strings.Join(envs, " or $"))
+		return "", envs[0], fmt.Errorf("no API key for %s: set $%s, $HUMAGEN_EVAL_API_KEY, or pass --api-key", host, strings.Join(envs, " or $"))
 	}
-	return "", envEvalAPIKey, fmt.Errorf("no API key for %s: set $SAIGE_EVAL_API_KEY, name a $%s* variable with api_key_env in the manifest, or pass --api-key", host, evalKeyEnvPrefix)
+	return "", envEvalAPIKey, fmt.Errorf("no API key for %s: set $HUMAGEN_EVAL_API_KEY, name a $%s* variable with api_key_env in the manifest, or pass --api-key", host, evalKeyEnvPrefix)
 }
 
 // checkManifestKeyEnv decides whether the variable a manifest names with
 // api_key_env may be sent to base. The host's own variables always may. When
-// the caller chose the base URL, a $SAIGE_EVAL_* variable may too, and so
+// the caller chose the base URL, a $HUMAGEN_EVAL_* variable may too, and so
 // may $OPENAI_API_KEY for the base set by $OPENAI_BASE_URL, since both come
 // from the caller's environment. Any other variable is refused, so a manifest
 // cannot send an unrelated secret, or another vendor's key, as a bearer
@@ -162,9 +162,9 @@ func checkManifestKeyEnv(keyEnv, base, baseSource string) error {
 		return nil
 	}
 	if isVendorKeyEnv(keyEnv) {
-		return fmt.Errorf("api_key_env names $%s, which is not a key for %s; pass --api-key or set $SAIGE_EVAL_API_KEY for this host", keyEnv, host)
+		return fmt.Errorf("api_key_env names $%s, which is not a key for %s; pass --api-key or set $HUMAGEN_EVAL_API_KEY for this host", keyEnv, host)
 	}
-	return fmt.Errorf("api_key_env names $%s, which is neither a key for %s nor a $%s* variable; rename it, pass --api-key, or set $SAIGE_EVAL_API_KEY", keyEnv, host, evalKeyEnvPrefix)
+	return fmt.Errorf("api_key_env names $%s, which is neither a key for %s nor a $%s* variable; rename it, pass --api-key, or set $HUMAGEN_EVAL_API_KEY", keyEnv, host, evalKeyEnvPrefix)
 }
 
 // isVendorKeyEnv reports whether a variable holds a key for a known vendor.
@@ -194,7 +194,7 @@ func evalHost(base string) string {
 
 // evalClientConfig is everything needed to build the eval client.
 type evalClientConfig struct {
-	provider          string // harness.OpenAICompatible or a saige provider name
+	provider          string // harness.OpenAICompatible or an SDK provider name
 	model             string
 	baseURL           string // flag or manifest base URL; empty resolves from env
 	baseURLFromFlag   bool   // baseURL was set by --api-base on the command line
@@ -230,7 +230,7 @@ func buildEvalClient(ctx context.Context, cfg evalClientConfig, dryRun bool) (*h
 	// read from a manifest may only point at the OpenAI API; another host
 	// must come from the command line, where the caller chose it.
 	if cfg.provider == providerOpenAI && cfg.baseURL != "" && !cfg.baseURLFromFlag && evalHost(cfg.baseURL) != hostOpenAI {
-		return nil, tr, fmt.Errorf("manifest base_url %s is not the OpenAI API, so $%s is not sent to it; pass --api-base to confirm the host, or use provider %q with $SAIGE_EVAL_API_KEY", cfg.baseURL, envOpenAIKey, harness.OpenAICompatible)
+		return nil, tr, fmt.Errorf("manifest base_url %s is not the OpenAI API, so $%s is not sent to it; pass --api-base to confirm the host, or use provider %q with $HUMAGEN_EVAL_API_KEY", cfg.baseURL, envOpenAIKey, harness.OpenAICompatible)
 	}
 	if err := checkEvalModel(cfg.provider, model, cfg.allowUnknownModel); err != nil {
 		return nil, tr, err

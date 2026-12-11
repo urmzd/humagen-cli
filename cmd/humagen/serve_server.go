@@ -810,10 +810,10 @@ func (s *server) getTurn(w http.ResponseWriter, r *http.Request) {
 // client must refetch the turn and tree, then resume from oldest_seq - 1.
 //
 // The client picks the wire version with ?wire=1|2 or with
-// "Accept: application/vnd.saige.events+json;v=1"; the default is 2. A
+// "Accept: application/vnd.humagen.events+json;v=1"; the default is 2. A
 // version 1 stream downgrades part deltas to version 1 kinds, reports
 // output with no version 1 form as an error envelope, and names stored
-// media by its saige-artifact:// URI. One recorded event can become
+// media by its humagen-artifact:// URI. One recorded event can become
 // several version 1 envelopes, which share its seq.
 func (s *server) streamEvents(w http.ResponseWriter, r *http.Request) {
 	t := s.turn(w, r)

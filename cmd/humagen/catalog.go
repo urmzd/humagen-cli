@@ -22,8 +22,8 @@ import (
 
 // Environment variables that configure catalog layers.
 const (
-	envCatalog      = "SAIGE_CATALOG"
-	envTrustProject = "SAIGE_TRUST_PROJECT_CATALOG"
+	envCatalog      = "HUMAGEN_CATALOG"
+	envTrustProject = "HUMAGEN_TRUST_PROJECT_CATALOG"
 )
 
 // Layer kinds, lowest precedence first.
@@ -48,14 +48,14 @@ type layer struct {
 }
 
 // discoverLayers lists the catalog layers, lowest precedence first: the
-// embedded default, the user file, the project file, $SAIGE_CATALOG, and each
+// embedded default, the user file, the project file, $HUMAGEN_CATALOG, and each
 // --catalog flag. Missing user and project files are skipped; a missing
 // path named explicitly is an error when it is loaded.
 //
 // A project file can arrive with a cloned repository, so it is untrusted: it
 // may set only the fields untrustedFields allows, none of which can send
 // the user's key, prompt or tool traffic to another host. It is trusted when
-// SAIGE_TRUST_PROJECT_CATALOG=1 or when the same file is named explicitly,
+// HUMAGEN_TRUST_PROJECT_CATALOG=1 or when the same file is named explicitly,
 // in which case it is loaded once, as the explicit layer.
 func discoverLayers(flags []string, getenv func(string) string) ([]layer, error) {
 	layers := []layer{{Kind: layerEmbedded, Ref: "catalog/default.json", Source: catalog.EmbeddedSource(), Trusted: true}}
@@ -155,8 +155,8 @@ func fileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-// userCatalogPath is $XDG_CONFIG_HOME/saige/catalog.json, defaulting to
-// ~/.config/saige/catalog.json.
+// userCatalogPath is $XDG_CONFIG_HOME/humagen-cli/catalog.json, defaulting to
+// ~/.config/humagen-cli/catalog.json.
 func userCatalogPath(getenv func(string) string) string {
 	dir := getenv("XDG_CONFIG_HOME")
 	if dir == "" {
@@ -166,11 +166,11 @@ func userCatalogPath(getenv func(string) string) string {
 		}
 		dir = filepath.Join(home, ".config")
 	}
-	return filepath.Join(dir, "saige", "catalog.json")
+	return filepath.Join(dir, "humagen-cli", "catalog.json")
 }
 
 // projectCatalogPath walks up from the working directory to the first
-// directory holding .saige/catalog.json, stopping at a repository root (a
+// directory holding .humagen/catalog.json, stopping at a repository root (a
 // directory with .git) or the filesystem root.
 func projectCatalogPath() string {
 	dir, err := os.Getwd()
@@ -178,7 +178,7 @@ func projectCatalogPath() string {
 		return ""
 	}
 	for {
-		candidate := filepath.Join(dir, ".saige", "catalog.json")
+		candidate := filepath.Join(dir, ".humagen", "catalog.json")
 		if fileExists(candidate) {
 			return candidate
 		}
@@ -237,8 +237,8 @@ func newCatalogCmd(ctx context.Context) *cobra.Command {
 		Short: "Inspect and validate the model catalog and presets",
 		Long: "The catalog declares model capabilities and named presets: ordered provider\n" +
 			"chains where every entry carries options resolved for its own model.\n" +
-			"Layers merge in order: embedded default, ~/.config/saige/catalog.json,\n" +
-			".saige/catalog.json in the project, $SAIGE_CATALOG, then each --catalog.",
+			"Layers merge in order: embedded default, ~/.config/humagen-cli/catalog.json,\n" +
+			".humagen/catalog.json in the project, $HUMAGEN_CATALOG, then each --catalog.",
 	}
 	cmd.AddCommand(newCatalogShowCmd(), newCatalogExplainCmd(), newCatalogValidateCmd(ctx), newCatalogLayersCmd(),
 		newCatalogSchemaCmd(), newCatalogExportCmd(), newCatalogReconcileCmd(), newCatalogMigrateCmd())

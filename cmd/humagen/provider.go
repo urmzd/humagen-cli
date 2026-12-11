@@ -74,17 +74,17 @@ var persistentFlagVars = &commonFlags{
 // addPersistentFlags registers provider and connection flags on the root command's PersistentFlags.
 func addPersistentFlags(cmd *cobra.Command) {
 	pf := cmd.PersistentFlags()
-	pf.StringVar(persistentFlagVars.provider, "provider", envOr("SAIGE_PROVIDER", ""), "LLM provider (anthropic|openai|google|vertex|ollama)")
+	pf.StringVar(persistentFlagVars.provider, "provider", envOr("HUMAGEN_PROVIDER", ""), "LLM provider (anthropic|openai|google|vertex|ollama)")
 	pf.StringVar(persistentFlagVars.model, "model", "", "Model name; builds a one-entry chain from the catalog's model defaults")
-	pf.StringVar(persistentFlagVars.preset, "preset", envOr("SAIGE_PRESET", ""), "Catalog preset to run (see humagen catalog show)")
-	pf.StringArrayVar(persistentFlagVars.catalogs, "catalog", nil, "Catalog layer: a path, file:// or https:// URL (repeatable; also $SAIGE_CATALOG)")
+	pf.StringVar(persistentFlagVars.preset, "preset", envOr("HUMAGEN_PRESET", ""), "Catalog preset to run (see humagen catalog show)")
+	pf.StringArrayVar(persistentFlagVars.catalogs, "catalog", nil, "Catalog layer: a path, file:// or https:// URL (repeatable; also $HUMAGEN_CATALOG)")
 	pf.StringVar(persistentFlagVars.system, "system", "You are a helpful assistant.", "System prompt")
 	pf.StringVar(persistentFlagVars.ollamaHost, "ollama-host", envOr("OLLAMA_HOST", "http://localhost:11434"), "Ollama host URL")
 	pf.StringVar(persistentFlagVars.baseURL, "base-url", "", "API base URL for the selected provider's entries, such as an OpenAI-compatible server")
-	pf.StringVar(persistentFlagVars.embedProvider, "embed-provider", envOr("SAIGE_EMBED_PROVIDER", ""), "Embedding provider (openai|google|ollama); defaults to the LLM provider")
+	pf.StringVar(persistentFlagVars.embedProvider, "embed-provider", envOr("HUMAGEN_EMBED_PROVIDER", ""), "Embedding provider (openai|google|ollama); defaults to the LLM provider")
 	pf.StringVar(persistentFlagVars.embedModel, "embed-model", "", "Embedding model name (embed-provider-specific default)")
-	pf.StringVar(persistentFlagVars.ragDB, "rag-db", envOr("SAIGE_RAG_DB", ""), "Postgres DSN for RAG tools")
-	pf.StringVar(persistentFlagVars.kgDB, "kg-db", envOr("SAIGE_KG_DB", ""), "Postgres DSN for KG tools")
+	pf.StringVar(persistentFlagVars.ragDB, "rag-db", envOr("HUMAGEN_RAG_DB", ""), "Postgres DSN for RAG tools")
+	pf.StringVar(persistentFlagVars.kgDB, "kg-db", envOr("HUMAGEN_KG_DB", ""), "Postgres DSN for KG tools")
 	pf.StringVar(persistentFlagVars.format, "format", formatHuman, "Output format: json|human")
 }
 
@@ -131,7 +131,7 @@ func (cf *commonFlags) resolvedModel() string {
 }
 
 // resolvedEmbedProvider returns the embedding provider name, falling back to
-// the LLM provider when --embed-provider (or SAIGE_EMBED_PROVIDER) is unset.
+// the LLM provider when --embed-provider (or HUMAGEN_EMBED_PROVIDER) is unset.
 func (cf *commonFlags) resolvedEmbedProvider() string {
 	if *cf.embedProvider != "" {
 		return *cf.embedProvider

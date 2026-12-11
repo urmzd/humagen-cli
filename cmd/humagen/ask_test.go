@@ -11,7 +11,7 @@ import (
 	"github.com/urmzd/humagen-cli/internal/must"
 	agentsdk "github.com/urmzd/humagen-sdk/agent"
 	"github.com/urmzd/humagen-sdk/agent/agenttest"
-	"github.com/urmzd/humagen-sdk/agent/tui"
+	"github.com/urmzd/humagen-cli/internal/tui"
 	"github.com/urmzd/humagen-sdk/agent/types"
 )
 

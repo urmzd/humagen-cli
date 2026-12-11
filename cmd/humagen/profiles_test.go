@@ -13,7 +13,7 @@ import (
 	"github.com/urmzd/humagen-sdk/agent/provider/ollama"
 )
 
-const cliProfile = `apiVersion: saige/v1alpha1
+const cliProfile = `apiVersion: humagen/v1alpha1
 kind: HarnessProfile
 version: 0.1.0
 entrypoints:
@@ -30,7 +30,7 @@ func TestProfileValidateChecksWorkspaceAndMCP(t *testing.T) {
 	dir := filepath.Join(project, "agents")
 	writeFile(t, filepath.Join(dir, "coordinator.agent.md"), definitionFile("coordinator", "1.0.0", "", "Lead."))
 	writeFile(t, filepath.Join(dir, "specialist.agent.md"), definitionFile("specialist", "1.0.0", "tools:\n  mcp: [review-tools]\n", "Review."))
-	file := filepath.Join(project, "review.saige.yml")
+	file := filepath.Join(project, "review.humagen.yml")
 	config := writeFile(t, filepath.Join(project, "mcp.json"), `{"mcpServers":{"review-tools":{"command":"intentionally-unavailable"}}}`)
 	if err := os.Symlink(t.TempDir(), filepath.Join(project, "escaped")); err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestProfileRunDelegates(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "coordinator.agent.md"), definitionFile("coordinator", "1.0.0", model+"subagents: [hidden]\n", "Coordinate review."))
 	writeFile(t, filepath.Join(dir, "specialist.agent.md"), definitionFile("specialist", "1.0.0", model, "Review the repo."))
 	writeFile(t, filepath.Join(dir, "hidden.agent.md"), definitionFile("hidden", "1.0.0", model, "This member has no link."))
-	file := writeFile(t, filepath.Join(project, "review.saige.yml"), cliProfile)
+	file := writeFile(t, filepath.Join(project, "review.humagen.yml"), cliProfile)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/version" {
@@ -133,7 +133,7 @@ func TestProfileInitCreatesAValidProfileOnce(t *testing.T) {
 	_, project := agentsSandbox(t)
 	dir := filepath.Join(project, "agents")
 	writeFile(t, filepath.Join(dir, "coordinator.agent.md"), definitionFile("coordinator", "1.0.0", "", "Lead."))
-	file := filepath.Join(project, "triage.saige.yml")
+	file := filepath.Join(project, "triage.humagen.yml")
 	args := []string{"profile", "init", file, "--agent", "coordinator@1.0.0", "--entrypoint", "triage"}
 
 	if code, out := runCLI(t, args...); code != 0 {

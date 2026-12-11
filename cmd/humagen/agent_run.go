@@ -12,7 +12,7 @@ import (
 	"time"
 
 	agentsdk "github.com/urmzd/humagen-sdk/agent"
-	"github.com/urmzd/humagen-sdk/agent/tui"
+	"github.com/urmzd/humagen-cli/internal/tui"
 	"github.com/urmzd/humagen-sdk/agent/types"
 )
 
@@ -52,7 +52,7 @@ func openRunSession(o agentRunOptions) (string, func(), error) {
 		if err != nil {
 			return "", nil, err
 		}
-		dir = filepath.Join(config, "saige", "sessions")
+		dir = filepath.Join(config, "humagen-cli", "sessions")
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", nil, err

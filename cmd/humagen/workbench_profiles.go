@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/urmzd/humagen-sdk/agent"
 	"github.com/urmzd/humagen-sdk/agent/definition"
-	"github.com/urmzd/humagen-sdk/agent/tui"
+	"github.com/urmzd/humagen-cli/internal/tui"
 )
 
 type workbenchProfile struct {

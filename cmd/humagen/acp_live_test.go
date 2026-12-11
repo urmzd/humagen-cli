@@ -17,11 +17,11 @@ import (
 // TestACPLive runs humagen acp as a client would: the built binary on
 // stdio, a definition on a real model, one prompt.
 func TestACPLive(t *testing.T) {
-	if os.Getenv("SAIGE_LIVE") != "1" || os.Getenv("ANTHROPIC_API_KEY") == "" {
-		t.Skip("set SAIGE_LIVE=1 and ANTHROPIC_API_KEY to call the provider")
+	if os.Getenv("HUMAGEN_LIVE") != "1" || os.Getenv("ANTHROPIC_API_KEY") == "" {
+		t.Skip("set HUMAGEN_LIVE=1 and ANTHROPIC_API_KEY to call the provider")
 	}
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "saige")
+	bin := filepath.Join(dir, "humagen-cli")
 	build := exec.Command("go", "build", "-o", bin, ".")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
