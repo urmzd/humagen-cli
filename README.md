@@ -40,7 +40,7 @@
 ## Installation
 
 ```bash
-curl -fsSL https://github.com/urmzd/humagen-cli/releases/latest/download/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/urmzd/humagen-cli/main/install.sh | bash
 ```
 
 The script installs `humagen` and the local server, `humagenctl`. It verifies each download against the release checksums. It also adds the install directory to your `PATH`. Set `HUMAGEN_NO_MODIFY_PATH=1` to skip the `PATH` change. Set `HUMAGEN_SERVER=0` to skip the server.
