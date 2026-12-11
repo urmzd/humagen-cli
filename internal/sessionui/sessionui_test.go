@@ -419,3 +419,24 @@ func TestSecondPromptStaysInComposerUntilSessionOpens(t *testing.T) {
 		t.Fatalf("created %v, sent %v", f.created, f.sent)
 	}
 }
+
+func TestLatestContextSelectionWins(t *testing.T) {
+	for _, latest := range []string{"fast", "local"} {
+		t.Run(latest, func(t *testing.T) {
+			m := testModel(newFakeServer())
+			m.o.Switch = func(_ context.Context, name string) (Backend, error) {
+				f := newFakeServer()
+				f.target.Context = name
+				return f, nil
+			}
+			first := m.switchTo("slow")
+			if last := m.switchTo(latest); last != nil {
+				m.Update(run(t, last))
+			}
+			m.Update(run(t, first))
+			if got := m.o.Backend.Target().Context; got != latest || m.pending != 0 {
+				t.Fatalf("selected %s, active %s, pending %d", latest, got, m.pending)
+			}
+		})
+	}
+}

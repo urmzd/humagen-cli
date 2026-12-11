@@ -103,8 +103,9 @@ type (
 	reconnectMsg struct{ gen int }
 	// switchedMsg is the backend of the server /context chose.
 	switchedMsg struct {
-		backend Backend
-		err     error
+		selection int
+		backend   Backend
+		err       error
 	}
 	sessionsMsg struct {
 		list []Summary
@@ -131,10 +132,12 @@ type model struct {
 	sessionID string
 	// gen counts opened sessions, so events of a stream that belongs to a
 	// session the terminal left are dropped.
-	gen        int
-	contextGen int
-	creating   bool
-	stream     Stream
+	gen             int
+	contextGen      int
+	switchSelection int
+	switching       bool
+	creating        bool
+	stream          Stream
 
 	// nextAgent answers the next new session.
 	nextAgent string
@@ -252,7 +255,7 @@ func (m *model) submit(text string) tea.Cmd {
 		return nil
 	}
 	if m.creating {
-		m.notice = "The session is opening. Press Enter again when it opens."
+		m.notice = "Opening session. Press Enter when it opens."
 		return nil
 	}
 	m.creating = m.sessionID == ""
@@ -481,6 +484,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.watch(msg.gen, m.sessionID, m.tr.lastEventID)
 	case switchedMsg:
+		if msg.selection != m.switchSelection {
+			return m, nil
+		}
+		m.switching = false
 		m.pending = max(m.pending-1, 0)
 		if msg.err != nil {
 			m.notice = msg.err.Error()
@@ -851,13 +858,22 @@ func (m *model) run(line string) tea.Cmd {
 // switchTo connects the terminal to another context's server. The session
 // on the old server keeps going there.
 func (m *model) switchTo(name string) tea.Cmd {
+	m.switchSelection++
+	selection := m.switchSelection
 	if name == m.o.Backend.Target().Context {
+		if m.switching {
+			m.pending--
+			m.switching = false
+		}
 		return nil
 	}
-	m.pending++
+	if !m.switching {
+		m.pending++
+		m.switching = true
+	}
 	return func() tea.Msg {
 		b, err := m.o.Switch(m.ctx, name)
-		return switchedMsg{backend: b, err: err}
+		return switchedMsg{selection: selection, backend: b, err: err}
 	}
 }
 
