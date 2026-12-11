@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 
 	humagenapi "github.com/urmzd/humagen/pkg/client"
@@ -16,6 +18,9 @@ type sessionBackend struct {
 	client *humagenapi.Client
 	target sessionui.Target
 	base   string
+	// workdir is the directory a local server's sessions work in: the
+	// current directory, unless it is the root or the home directory.
+	workdir string
 }
 
 func newSessionBackend(ctx context.Context, sel selection) (*sessionBackend, error) {
@@ -23,7 +28,7 @@ func newSessionBackend(ctx context.Context, sel selection) (*sessionBackend, err
 	if err != nil {
 		return nil, err
 	}
-	return &sessionBackend{
+	b := &sessionBackend{
 		client: sel.client,
 		base:   strings.TrimRight(sel.target.URL, "/"),
 		target: sessionui.Target{
@@ -33,7 +38,33 @@ func newSessionBackend(ctx context.Context, sel selection) (*sessionBackend, err
 			Workspace: workspace,
 			Local:     sel.name == "local",
 		},
-	}, nil
+	}
+	if b.target.Local {
+		b.workdir = localWorkdir()
+		b.target.Workdir = b.workdir
+	}
+	return b, nil
+}
+
+// localWorkdir is the current directory, which a local server's agents work
+// in. The filesystem root and the home directory are too broad to hand to an
+// agent, so there they work in the server's own sandbox only.
+func localWorkdir() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	home, _ := os.UserHomeDir()
+	if resolvedHome, err := filepath.EvalSymlinks(home); err == nil {
+		home = resolvedHome
+	}
+	if dir == filepath.Dir(dir) || dir == home {
+		return ""
+	}
+	return dir
 }
 
 func (b *sessionBackend) Target() sessionui.Target { return b.target }

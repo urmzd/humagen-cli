@@ -2,6 +2,7 @@ package sessionui
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -54,6 +55,9 @@ func (p *painter) welcome(t Target) string {
 		styleBold.Render("Humagen"),
 		styleMuted.Render(server),
 		styleMuted.Render(workspace + " · " + storageName(t.Storage)),
+	}
+	if t.Workdir != "" {
+		lines = append(lines, styleMuted.Render("Agents work in "+shortPath(t.Workdir)))
 	}
 	mark := lipgloss.JoinVertical(lipgloss.Left, markLines...)
 	body := lipgloss.JoinHorizontal(lipgloss.Top, mark, "   ", lipgloss.JoinVertical(lipgloss.Left, lines...))
@@ -386,7 +390,10 @@ func keys(key, does string) string {
 func (p *painter) status(t Target, s Session, hasSession bool) string {
 	var parts []string
 	server := t.Context
-	if t.Address != "" {
+	switch {
+	case t.Workdir != "":
+		server += " " + shortPath(t.Workdir)
+	case t.Address != "":
 		server += " " + strings.TrimPrefix(strings.TrimPrefix(t.Address, "http://"), "https://")
 	}
 	parts = append(parts, server)
@@ -418,6 +425,21 @@ func hints() string {
 	return "  " + strings.Join([]string{
 		keys("/", "commands"), keys("@", "agents"), keys("shift+tab", "approvals"), keys("ctrl+c", "quit"),
 	}, styleMuted.Render(" · "))
+}
+
+// shortPath writes a path under the home directory with ~.
+func shortPath(p string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return p
+	}
+	if p == home {
+		return "~"
+	}
+	if rest, ok := strings.CutPrefix(p, home+string(os.PathSeparator)); ok {
+		return "~" + string(os.PathSeparator) + rest
+	}
+	return p
 }
 
 func tokens(n int64) string {

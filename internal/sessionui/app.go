@@ -27,8 +27,12 @@ type Options struct {
 	Prompt string
 	// OpenURL opens a console address in a browser.
 	OpenURL func(string) error
-	Input   io.Reader
-	Output  io.Writer
+	// Contexts lists the servers /context offers. Nil turns /context off.
+	Contexts func() ([]Context, error)
+	// Switch connects to the named context's server for this terminal.
+	Switch func(ctx context.Context, name string) (Backend, error)
+	Input  io.Reader
+	Output io.Writer
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 }
@@ -90,7 +94,12 @@ type (
 		err error
 	}
 	reconnectMsg struct{ gen int }
-	sessionsMsg  struct {
+	// switchedMsg is the backend of the server /context chose.
+	switchedMsg struct {
+		backend Backend
+		err     error
+	}
+	sessionsMsg struct {
 		list []Summary
 		err  error
 	}
@@ -432,6 +441,22 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, m.watch(msg.gen, m.sessionID, m.tr.lastEventID)
+	case switchedMsg:
+		m.pending = max(m.pending-1, 0)
+		if msg.err != nil {
+			m.notice = msg.err.Error()
+			return m, nil
+		}
+		m.closeStream()
+		m.tr.reset()
+		m.sessionID = ""
+		m.gen++
+		m.o.Backend = msg.backend
+		m.agents = nil
+		m.paint.hues, m.paint.names = map[string]float64{}, map[string]string{}
+		m.opened, m.focus = map[string]bool{}, ""
+		m.notice = ""
+		return m, tea.Batch(tea.Println(m.paint.welcome(msg.backend.Target())), m.load())
 	case sessionsMsg:
 		m.pending = max(m.pending-1, 0)
 		if msg.err != nil {
@@ -658,7 +683,7 @@ func (m *model) dockKey(q Question, msg Message, key string) (tea.Cmd, bool) {
 // slash, agents after an @.
 func (m *model) refreshMenu() {
 	text := m.input.Value()
-	if m.menu.kind == menuAgents || m.menu.kind == menuSessions {
+	if m.menu.kind == menuAgents || m.menu.kind == menuSessions || m.menu.kind == menuContexts {
 		if text == "" {
 			return
 		}
@@ -706,6 +731,8 @@ func (m *model) choose(it menuItem) tea.Cmd {
 		return m.handoff(it.value)
 	case menuSessions:
 		return m.open(it.value)
+	case menuContexts:
+		return m.switchTo(it.value)
 	}
 	return nil
 }
@@ -732,6 +759,27 @@ func (m *model) run(line string) tea.Cmd {
 		return nil
 	case "/approvals":
 		return m.toggleApproval()
+	case "/context":
+		if m.o.Contexts == nil || m.o.Switch == nil {
+			m.notice = "This terminal cannot switch servers."
+			return nil
+		}
+		list, err := m.o.Contexts()
+		if err != nil {
+			m.notice = err.Error()
+			return nil
+		}
+		items := make([]menuItem, 0, len(list))
+		current := m.o.Backend.Target().Context
+		for _, c := range list {
+			does := c.Address
+			if c.Name == current {
+				does += " · current"
+			}
+			items = append(items, menuItem{label: c.Name, does: does, value: c.Name})
+		}
+		m.menu = menu{kind: menuContexts, items: items}
+		return nil
 	case "/stop":
 		if !m.tr.busy() {
 			m.notice = "Nothing is running."
@@ -751,6 +799,19 @@ func (m *model) run(line string) tea.Cmd {
 	}
 	m.notice = "Unknown command " + name + ". Type / to see the commands."
 	return nil
+}
+
+// switchTo connects the terminal to another context's server. The session
+// on the old server keeps going there.
+func (m *model) switchTo(name string) tea.Cmd {
+	if name == m.o.Backend.Target().Context {
+		return nil
+	}
+	m.pending++
+	return func() tea.Msg {
+		b, err := m.o.Switch(m.ctx, name)
+		return switchedMsg{backend: b, err: err}
+	}
 }
 
 func help() string {

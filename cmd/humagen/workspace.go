@@ -60,7 +60,7 @@ func localOnlyFlags(cmd *cobra.Command) []string {
 	var names []string
 	cmd.Flags().Visit(func(f *pflag.Flag) {
 		switch f.Name {
-		case "format", "web", "continue", "resume", "agent":
+		case "format", "web", "continue", "resume", "agent", "context":
 			return
 		}
 		names = append(names, "--"+f.Name)
@@ -176,7 +176,23 @@ func selectedServer(cmd *cobra.Command, autoStart bool) (selection, error) {
 	if err != nil {
 		return selection{}, err
 	}
-	sel := selection{name: cfg.Active, target: cfg.Servers[cfg.Active]}
+	name := cfg.Active
+	if f := cmd.Flags().Lookup("context"); f != nil && f.Changed {
+		name = f.Value.String()
+	}
+	return serverFor(cmd, cfg, name, autoStart, false)
+}
+
+// serverFor selects the context name of cfg, starting the local server when
+// name is local and autoStart is set. quiet asks nothing and prints nothing,
+// for a terminal that is already drawing.
+func serverFor(cmd *cobra.Command, cfg contextConfig, name string, autoStart, quiet bool) (selection, error) {
+	target, ok := cfg.Servers[name]
+	if !ok {
+		return selection{}, exitError{code: exitInvalid, err: fmt.Errorf("no context named %q; list them with humagen context list", name)}
+	}
+	var err error
+	sel := selection{name: name, target: target}
 	token := ""
 	if sel.target.TokenEnv != "" {
 		token = os.Getenv(sel.target.TokenEnv)
@@ -185,8 +201,8 @@ func selectedServer(cmd *cobra.Command, autoStart bool) (selection, error) {
 	if err != nil {
 		return selection{}, err
 	}
-	if cfg.Active == "local" && autoStart {
-		interactive := terminalFile(cmd.InOrStdin()) && terminalFile(cmd.OutOrStdout())
+	if name == "local" && autoStart {
+		interactive := !quiet && terminalFile(cmd.InOrStdin()) && terminalFile(cmd.OutOrStdout())
 		installer := &updater{client: &http.Client{Timeout: 5 * time.Minute}, goos: runtime.GOOS, goarch: runtime.GOARCH, out: cmd.ErrOrStderr()}
 		// Something already listening needs no humagenctl: a server in Docker
 		// or under a development supervisor, or another service, which the
@@ -202,7 +218,10 @@ func selectedServer(cmd *cobra.Command, autoStart bool) (selection, error) {
 		}
 		rotateLocalLog(logDir, sel.target.URL)
 		opts := humagenapi.LocalStart{Directory: logDir, Output: cmd.ErrOrStderr()}
-		if terminalFile(cmd.InOrStdin()) && terminalFile(cmd.OutOrStdout()) {
+		if quiet {
+			opts.Output = io.Discard
+		}
+		if interactive {
 			opts.SetupInput = cmd.InOrStdin()
 		}
 		sel.status, err = sel.client.EnsureLocal(cmd.Context(), opts)

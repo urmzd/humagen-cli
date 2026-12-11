@@ -78,6 +78,7 @@ func newRootCmd(ctx context.Context) *cobra.Command {
 	rootCmd.Flags().StringP("resume", "r", "", "Open the session with this ID")
 	rootCmd.Flags().String("agent", "", "Agent that answers a new session (default: the workspace's coordinator)")
 	rootCmd.Flags().Bool("web", false, "Open the workspace console in the browser")
+	rootCmd.PersistentFlags().String("context", "", "Use this context for this command instead of the selected one")
 	rootCmd.MarkFlagsMutuallyExclusive("continue", "resume")
 	addPersistentFlags(rootCmd)
 	addAgentPersistentFlags(rootCmd)

@@ -26,7 +26,7 @@
 ## Features
 
 - Talk to your workspace's agents in a terminal: one agent or several, with approvals, resume and `@` mentions.
-- Keep sessions on a local server that `humagen` installs and starts, or on a hosted one.
+- Run agents locally in your current directory, on a server `humagen` installs and starts, or on a hosted server with `--context` or `/context`.
 - Run agents in scripts with saved sessions and JSON output.
 - Evaluate agent runs from the command line.
 - Expose a harness to MCP clients with `humagen-mcp`.

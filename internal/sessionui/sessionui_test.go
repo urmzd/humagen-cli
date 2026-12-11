@@ -353,3 +353,40 @@ func TestAgentItemsStreamTogetherAndOpenOneByOne(t *testing.T) {
 		t.Fatal("esc kept the picked item")
 	}
 }
+
+func TestContextSwitchesTheServerForThisTerminal(t *testing.T) {
+	first, second := newFakeServer(), newFakeServer()
+	second.target = Target{Context: "team", Address: "https://humagen.example.com", Storage: "postgres", Workspace: "Team"}
+	m := testModel(first)
+	m.o.Contexts = func() ([]Context, error) {
+		return []Context{{Name: "local", Address: "http://127.0.0.1:8080"}, {Name: "team", Address: "https://humagen.example.com"}}, nil
+	}
+	m.o.Switch = func(context.Context, string) (Backend, error) { return second, nil }
+	m.Update(openedMsg{session: Session{Summary: Summary{ID: "s1", Status: statusDone}}})
+
+	m.run("/context")
+	if m.menu.kind != menuContexts || len(m.menu.items) != 2 || !strings.Contains(m.menu.items[0].does, "current") {
+		t.Fatalf("menu %+v", m.menu)
+	}
+	m.menu.move(1)
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m.Update(run(t, cmd))
+	if m.o.Backend != Backend(second) || m.sessionID != "" {
+		t.Fatalf("after the switch the backend is %v and the session %q", m.o.Backend.Target().Context, m.sessionID)
+	}
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "team humagen.example.com") {
+		t.Fatalf("the status line does not name the new server:\n%s", view)
+	}
+}
+
+func TestALocalSessionNamesItsDirectory(t *testing.T) {
+	f := newFakeServer()
+	f.target.Workdir = "/work/acme"
+	m := testModel(f)
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "local /work/acme") {
+		t.Fatalf("the status line does not name the directory:\n%s", view)
+	}
+	if out := ansi.Strip(m.paint.welcome(f.target)); !strings.Contains(out, "Agents work in /work/acme") {
+		t.Fatalf("the welcome does not name the directory:\n%s", out)
+	}
+}

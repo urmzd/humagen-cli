@@ -41,7 +41,10 @@ humagen "triage the open issues" # start with a first message
 humagen --agent researcher       # who answers a new session
 humagen -c                       # continue your latest session
 humagen -r th-123                # open a session by ID
+humagen --context team           # use the team server for this run only
 ```
+
+On the local server, agents work in your current directory, like a coding terminal: they read and change its files, and their tool approvals still apply. The welcome panel and the status line name the directory. A hosted server never sees your files: its agents work in its own sandbox. From the root or your home directory, `humagen` hands no directory to the agents.
 
 The terminal shows the session as the server stores it, so the console shows the same session. Finished messages go to your terminal's scrollback. The running answer streams below them with its tool calls. Each agent the session brings in gets one row while it works.
 
@@ -49,7 +52,8 @@ The terminal shows the session as the server stores it, so the console shows the
 | --- | --- |
 | `enter` | Send. `alt+enter` adds a line. |
 | `@` | Complete an agent's name. The mention brings that agent in. |
-| `/` | Complete a command: `/new`, `/sessions`, `/agents`, `/approvals`, `/stop`, `/web`, `/help`, `/quit`. |
+| `/` | Complete a command: `/new`, `/sessions`, `/agents`, `/approvals`, `/context`, `/stop`, `/web`, `/help`, `/quit`. `/context` switches this terminal to another saved server. |
+| `tab`, `enter` | Pick an agent at work and open or close its work. `ctrl+o` opens or closes every agent's work. |
 | `shift+tab` | Switch who decides tool calls: you, or the workspace's approval agent. |
 | `esc` | Stop the session's work, or close a menu. |
 | `y` / `n` | Allow or deny a tool call that waits for you. A choice takes `1`-`9`; a question takes a typed reply. |

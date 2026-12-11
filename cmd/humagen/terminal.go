@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -54,5 +56,59 @@ func openTerminal(cmd *cobra.Command, args []string) error {
 		OpenURL:  openWorkspaceURL,
 		Input:    cmd.InOrStdin(),
 		Output:   cmd.OutOrStdout(),
+		Contexts: terminalContexts,
+		Switch: func(ctx context.Context, name string) (sessionui.Backend, error) {
+			return switchServer(ctx, cmd, name)
+		},
 	})
+}
+
+// terminalContexts lists the saved servers for /context.
+func terminalContexts() ([]sessionui.Context, error) {
+	dir, err := contextDirectory()
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := readContexts(dir)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(cfg.Servers))
+	for name := range cfg.Servers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := make([]sessionui.Context, 0, len(names))
+	for _, name := range names {
+		out = append(out, sessionui.Context{Name: name, Address: cfg.Servers[name].URL})
+	}
+	return out, nil
+}
+
+// switchServer connects the running terminal to another context's server,
+// starting the local one if it must, without asking or printing anything.
+func switchServer(ctx context.Context, cmd *cobra.Command, name string) (sessionui.Backend, error) {
+	dir, err := contextDirectory()
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := readContexts(dir)
+	if err != nil {
+		return nil, err
+	}
+	sel, err := serverFor(cmd, cfg, name, true, true)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireServing(sel); err != nil {
+		return nil, err
+	}
+	if sel.status.Status == signInStatus {
+		return nil, fmt.Errorf("%s asks for browser sign-in, which the terminal cannot do yet", sel.label())
+	}
+	b, err := newSessionBackend(ctx, sel)
+	if err != nil {
+		return nil, authError(sel, err)
+	}
+	return b, nil
 }

@@ -65,6 +65,15 @@ type Target struct {
 	Workspace string
 	// Local is true for the server this machine started.
 	Local bool
+	// Workdir is the directory new sessions' agents work in, on this
+	// machine. Only a local server takes one.
+	Workdir string
+}
+
+// Context is a server the terminal can switch to.
+type Context struct {
+	Name    string
+	Address string
 }
 
 // Agent is an agent a person may talk to.

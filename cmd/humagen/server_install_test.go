@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -112,5 +113,42 @@ func TestEnsureServerBinaryRespectsNo(t *testing.T) {
 	err := ensureServerBinary(context.Background(), strings.NewReader("n\n"), &out, true, &updater{})
 	if err == nil || !strings.Contains(out.String(), "Install it to") {
 		t.Fatalf("err = %v, prompt %q", err, out.String())
+	}
+}
+
+func TestTheContextFlagSelectsAServerForOneCommand(t *testing.T) {
+	t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+	if _, err := runRoot(t, "server", "status", "--context", "nope"); err == nil || !strings.Contains(err.Error(), `no context named "nope"`) {
+		t.Fatalf("err = %v", err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dead := "http://" + ln.Addr().String()
+	_ = ln.Close()
+	if _, err := runRoot(t, "context", "add", "team", dead); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runRoot(t, "server", "status", "--context", "team"); err == nil || !strings.Contains(err.Error(), "team") {
+		t.Fatalf("err = %v, want the team server's failure", err)
+	}
+}
+
+func TestLocalWorkdirIsTheCurrentDirectoryButNotHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	work := filepath.Join(home, "project")
+	if err := os.Mkdir(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(work)
+	want, _ := filepath.EvalSymlinks(work)
+	if got := localWorkdir(); got != want {
+		t.Fatalf("workdir %q, want %q", got, want)
+	}
+	t.Chdir(home)
+	if got := localWorkdir(); got != "" {
+		t.Fatalf("workdir in the home directory = %q, want none", got)
 	}
 }

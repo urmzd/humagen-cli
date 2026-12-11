@@ -18,6 +18,7 @@ var commands = []command{
 	{"/sessions", "Resume a session"},
 	{"/agents", "Choose who answers"},
 	{"/approvals", "Switch between asking you and the approval agent"},
+	{"/context", "Switch to another server: local or hosted"},
 	{"/stop", "Stop the session's work"},
 	{"/web", "Open this session in the console"},
 	{"/help", "Show keys and commands"},
@@ -37,6 +38,8 @@ const (
 	menuAgents
 	// menuSessions picks a session to resume.
 	menuSessions
+	// menuContexts picks a server.
+	menuContexts
 )
 
 // menuItem is one row of a menu.
