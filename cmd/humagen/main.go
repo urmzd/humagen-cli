@@ -71,6 +71,8 @@ func newRootCmd(ctx context.Context) *cobra.Command {
 		SilenceErrors: true,
 		RunE:          openTerminal,
 	}
+	// A typo of a command is not a prompt: openTerminal suggests the command.
+	rootCmd.SuggestionsMinimumDistance = 2
 
 	rootCmd.Flags().BoolP("continue", "c", false, "Continue your latest session")
 	rootCmd.Flags().StringP("resume", "r", "", "Open the session with this ID")
