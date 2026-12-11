@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.2.0 -->
+## 0.2.0 (2026-12-11)
+
+### Features
+
+- **install**: add the install directory to PATH and lead the README with it (#15) ([5cf2308](https://github.com/urmzd/humagen-cli/commit/5cf23082c11eb7370d35600f943a209a541d1f01))
+
+[Full Changelog](https://github.com/urmzd/humagen-cli/compare/v0.1.0...v0.2.0)
+
+
 <!-- sr:release 0.1.0 -->
 ## 0.1.0 (2026-12-11)
 
