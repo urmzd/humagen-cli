@@ -176,7 +176,7 @@ add_install_dir_to_path() {
       ;;
   esac
 
-  if [ -f "$profile" ] && grep -qF "$PATH_MARKER" "$profile" 2>/dev/null; then
+  if [ -f "$profile" ] && grep -qxF "$line" "$profile" 2>/dev/null; then
     echo "$profile already adds $INSTALL_DIR to PATH."
   elif ! { mkdir -p "$(dirname "$profile")" \
       && printf '\n%s\n%s\n' "$PATH_MARKER" "$line" >>"$profile"; } 2>/dev/null; then
