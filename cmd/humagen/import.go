@@ -26,7 +26,7 @@ var importFormats = []string{importClaude, importCodex, importCursor}
 
 // importedByValue marks skills humagen import wrote, so a later import may
 // replace them and never a skill someone else wrote.
-const importedByValue = "saige import"
+const importedByValue = "humagen import"
 
 // importTarget is where imported skills go, relative to the import base.
 const importTarget = ".agents/skills"
@@ -58,7 +58,7 @@ joined by hyphens, and keeps its globs and alwaysApply in the skill's
 metadata. Only the agentskills.io frontmatter fields are written; keys
 another harness added are dropped. The originals are left in place.
 
-Import marks what it writes (metadata generated-by: saige import). Running
+Import marks what it writes (metadata generated-by: humagen import). Running
 it again changes nothing unless a source changed, and a skill in
 .agents/skills that import did not write is kept unless --force is given.
 --user reads ~/.claude/skills and $CODEX_HOME/skills (default

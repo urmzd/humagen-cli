@@ -112,7 +112,7 @@ first. User-level configuration is never written.
 	cmd.Flags().StringVar(&f.dir, "dir", ".", "Project directory the harness runs in")
 	cmd.Flags().BoolVar(&f.dryRun, "dry-run", false, "Print the command and the files it would write, and run nothing")
 	cmd.Flags().BoolVar(&f.force, "force", false, "Replace a skill of the same name that humagen export did not write")
-	cmd.Flags().StringVar(&f.mcpCommand, "mcp-command", "humagen-mcp", "Command the harness runs for the saige MCP server")
+	cmd.Flags().StringVar(&f.mcpCommand, "mcp-command", "humagen-mcp", "Command the harness runs for the humagen-mcp server")
 	cmd.Flags().StringVar(&bin, "bin", "", "Harness executable (default: found on PATH)")
 	return cmd
 }
@@ -193,7 +193,7 @@ func (s *exportSource) launch(harness, project string, force bool) (*launch, err
 
 // claudePlugin writes the skills to a temporary Claude Code plugin.
 func (s *exportSource) claudePlugin() (string, error) {
-	dir, err := os.MkdirTemp("", "saige-plugin-")
+	dir, err := os.MkdirTemp("", "humagen-plugin-")
 	if err != nil {
 		return "", err
 	}
@@ -219,7 +219,7 @@ func (e harnessExit) Error() string { return fmt.Sprintf("harness exited with st
 func (e harnessExit) ExitCode() int { return e.code }
 
 // runHarness runs the harness attached to this terminal. The harness gets
-// interrupts itself, from the terminal, so it is not tied to saige's
+// interrupts itself, from the terminal, so it is not tied to the SDK's
 // context.
 func runHarness(cmd *cobra.Command, l *launch) error {
 	c := exec.Command(l.bin, l.args...) //nolint:gosec,noctx // the user asked to run this harness

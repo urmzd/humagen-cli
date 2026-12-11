@@ -279,7 +279,7 @@ func (s *acpServer) close() {
 	s.sessions.CloseAll()
 }
 
-// Initialize negotiates protocol version 1 and advertises what saige
+// Initialize negotiates protocol version 1 and advertises what humagen
 // accepts: images, audio and embedded resources in prompts, HTTP MCP
 // servers, closing sessions, and with a sessions directory loading and
 // listing them.
@@ -300,14 +300,14 @@ func (s *acpServer) Initialize(_ context.Context, _ acp.InitializeRequest) (acp.
 		AuthMethods: []acp.AuthMethod{{Agent: &acp.AuthMethodAgent{
 			Id:   acpAuthEnv,
 			Name: "Provider credentials from the environment",
-			Description: acp.Ptr("saige reads model provider credentials from the environment it is started with, such as " +
+			Description: acp.Ptr("humagen reads model provider credentials from the environment it is started with, such as " +
 				"ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_API_KEY, or GOOGLE_GENAI_USE_VERTEXAI with Application Default Credentials."),
 		}}},
 	}, nil
 }
 
 // Authenticate succeeds when the environment holds any provider
-// credentials; saige has no login of its own.
+// credentials; humagen has no login of its own.
 func (s *acpServer) Authenticate(_ context.Context, req acp.AuthenticateRequest) (acp.AuthenticateResponse, error) {
 	if req.MethodId != acpAuthEnv {
 		return acp.AuthenticateResponse{}, acp.NewInvalidParams(map[string]any{"error": "unknown auth method " + req.MethodId})
@@ -370,7 +370,7 @@ func newACPSessionState(cwd string, servers []acp.McpServer, agent string) (*acp
 }
 
 // acpMCPServers converts the servers a client forwards. SSE servers are
-// skipped: saige does not advertise them.
+// skipped: humagen does not advertise them.
 func acpMCPServers(servers []acp.McpServer) ([]mcp.ServerSpec, error) {
 	var out []mcp.ServerSpec
 	for _, srv := range servers {
@@ -396,7 +396,7 @@ func acpMCPServers(servers []acp.McpServer) ([]mcp.ServerSpec, error) {
 			}
 			out = append(out, spec)
 		case srv.Sse != nil:
-			slog.Warn("humagen acp: skipping an SSE MCP server; saige connects stdio and streamable HTTP servers", "server", srv.Sse.Name)
+			slog.Warn("humagen acp: skipping an SSE MCP server; humagen connects stdio and streamable HTTP servers", "server", srv.Sse.Name)
 		}
 	}
 	return out, nil
@@ -440,7 +440,7 @@ func (s *acpServer) configOptions(st *acpSession) []acp.SessionConfigOption {
 // conversation carries the old agent's system prompt.
 func (s *acpServer) SetSessionConfigOption(ctx context.Context, req acp.SetSessionConfigOptionRequest) (acp.SetSessionConfigOptionResponse, error) {
 	if req.ValueId == nil {
-		return acp.SetSessionConfigOptionResponse{}, acp.NewInvalidParams(map[string]any{"error": "saige has no boolean config options"})
+		return acp.SetSessionConfigOptionResponse{}, acp.NewInvalidParams(map[string]any{"error": "humagen has no boolean config options"})
 	}
 	v := req.ValueId
 	sess := s.sessions.Get(string(v.SessionId))

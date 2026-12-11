@@ -79,9 +79,9 @@ func TestEvalRunRecordsToStore(t *testing.T) {
 
 // evalKeyVars are every variable the eval key resolution reads.
 var evalKeyVars = []string{
-	"SAIGE_EVAL_API_KEY", "SAIGE_EVAL_API_BASE", "OPENAI_BASE_URL", "OPENAI_API_KEY", "GEMINI_API_KEY",
+	"HUMAGEN_EVAL_API_KEY", "HUMAGEN_EVAL_API_BASE", "OPENAI_BASE_URL", "OPENAI_API_KEY", "GEMINI_API_KEY",
 	"GOOGLE_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "MISTRAL_API_KEY", "GITHUB_TOKEN", "TEST_EVAL_KEY", "ANTHROPIC_API_KEY",
-	"SAIGE_EVAL_TEST_KEY", "AWS_SECRET_ACCESS_KEY",
+	"HUMAGEN_EVAL_TEST_KEY", "AWS_SECRET_ACCESS_KEY",
 }
 
 func clearEvalKeys(t *testing.T) {
@@ -109,25 +109,25 @@ func TestEvalAPIKeyNeverCrossesHosts(t *testing.T) {
 		{name: "groq key for the groq host", env: map[string]string{"GROQ_API_KEY": "q", "OPENAI_API_KEY": "sk"}, base: "https://api.groq.com/openai/v1", wantKey: "q", wantSource: "GROQ_API_KEY"},
 		{name: "gemini key for the gemini host", env: map[string]string{"GOOGLE_API_KEY": "g2"}, base: "https://generativelanguage.googleapis.com/v1beta/openai", wantKey: "g2", wantSource: "GOOGLE_API_KEY"},
 		{name: "github token for github models", env: map[string]string{"GITHUB_TOKEN": "ghp"}, base: "https://models.github.ai/inference", wantKey: "ghp", wantSource: "GITHUB_TOKEN"},
-		{name: "unknown host gets no vendor key", env: map[string]string{"OPENAI_API_KEY": "sk", "GITHUB_TOKEN": "ghp"}, base: "https://llm.example.com/v1", wantErr: "SAIGE_EVAL_API_KEY"},
-		{name: "eval key goes to the configured base", env: map[string]string{"SAIGE_EVAL_API_KEY": "e", "OPENAI_API_KEY": "sk"}, base: "https://llm.example.com/v1", wantKey: "e", wantSource: "SAIGE_EVAL_API_KEY"},
+		{name: "unknown host gets no vendor key", env: map[string]string{"OPENAI_API_KEY": "sk", "GITHUB_TOKEN": "ghp"}, base: "https://llm.example.com/v1", wantErr: "HUMAGEN_EVAL_API_KEY"},
+		{name: "eval key goes to the configured base", env: map[string]string{"HUMAGEN_EVAL_API_KEY": "e", "OPENAI_API_KEY": "sk"}, base: "https://llm.example.com/v1", wantKey: "e", wantSource: "HUMAGEN_EVAL_API_KEY"},
 		{name: "openai base url pairs with the openai key", env: map[string]string{"OPENAI_BASE_URL": "https://proxy.example.com/v1", "OPENAI_API_KEY": "sk"}, wantKey: "sk", wantSource: "OPENAI_API_KEY"},
 		{name: "explicit key wins", env: map[string]string{"OPENAI_API_KEY": "sk"}, explicit: "x", wantKey: "x", wantSource: "--api-key"},
-		{name: "manifest key variable", env: map[string]string{"SAIGE_EVAL_TEST_KEY": "t", "OPENAI_API_KEY": "sk"}, keyEnv: "SAIGE_EVAL_TEST_KEY", wantKey: "t", wantSource: "SAIGE_EVAL_TEST_KEY"},
-		{name: "manifest key variable unset", env: map[string]string{"OPENAI_API_KEY": "sk"}, keyEnv: "SAIGE_EVAL_TEST_KEY", wantErr: "$SAIGE_EVAL_TEST_KEY"},
-		{name: "manifest cannot name an unrelated variable", env: map[string]string{"TEST_EVAL_KEY": "t"}, keyEnv: "TEST_EVAL_KEY", wantErr: "SAIGE_EVAL_"},
-		{name: "manifest cannot name an environment secret", env: map[string]string{"AWS_SECRET_ACCESS_KEY": "aws"}, base: "https://x.example", keyEnv: "AWS_SECRET_ACCESS_KEY", wantErr: "SAIGE_EVAL_"},
+		{name: "manifest key variable", env: map[string]string{"HUMAGEN_EVAL_TEST_KEY": "t", "OPENAI_API_KEY": "sk"}, keyEnv: "HUMAGEN_EVAL_TEST_KEY", wantKey: "t", wantSource: "HUMAGEN_EVAL_TEST_KEY"},
+		{name: "manifest key variable unset", env: map[string]string{"OPENAI_API_KEY": "sk"}, keyEnv: "HUMAGEN_EVAL_TEST_KEY", wantErr: "$HUMAGEN_EVAL_TEST_KEY"},
+		{name: "manifest cannot name an unrelated variable", env: map[string]string{"TEST_EVAL_KEY": "t"}, keyEnv: "TEST_EVAL_KEY", wantErr: "HUMAGEN_EVAL_"},
+		{name: "manifest cannot name an environment secret", env: map[string]string{"AWS_SECRET_ACCESS_KEY": "aws"}, base: "https://x.example", keyEnv: "AWS_SECRET_ACCESS_KEY", wantErr: "HUMAGEN_EVAL_"},
 		{name: "manifest cannot send github token to another host", env: map[string]string{"GITHUB_TOKEN": "ghp"}, base: "https://x.example", keyEnv: "GITHUB_TOKEN", wantErr: "--api-key"},
-		{name: "manifest cannot send openai key to groq", env: map[string]string{"OPENAI_API_KEY": "sk"}, base: "https://api.groq.com/openai/v1", keyEnv: "OPENAI_API_KEY", wantErr: "SAIGE_EVAL_API_KEY"},
+		{name: "manifest cannot send openai key to groq", env: map[string]string{"OPENAI_API_KEY": "sk"}, base: "https://api.groq.com/openai/v1", keyEnv: "OPENAI_API_KEY", wantErr: "HUMAGEN_EVAL_API_KEY"},
 		{name: "manifest cannot send anthropic key to openai", env: map[string]string{"ANTHROPIC_API_KEY": "a"}, keyEnv: "ANTHROPIC_API_KEY", wantErr: "api.openai.com"},
 		{name: "manifest vendor key for its own host", env: map[string]string{"GITHUB_TOKEN": "ghp"}, base: "https://models.github.ai/inference", keyEnv: "GITHUB_TOKEN", wantKey: "ghp", wantSource: "GITHUB_TOKEN"},
 		{name: "manifest openai key with openai base url", env: map[string]string{"OPENAI_BASE_URL": "https://proxy.example.com/v1", "OPENAI_API_KEY": "sk"}, keyEnv: "OPENAI_API_KEY", wantKey: "sk", wantSource: "OPENAI_API_KEY"},
-		{name: "manifest eval variable goes to a host the caller chose", env: map[string]string{"SAIGE_EVAL_TEST_KEY": "t"}, base: "https://x.example", keyEnv: "SAIGE_EVAL_TEST_KEY", wantKey: "t", wantSource: "SAIGE_EVAL_TEST_KEY"},
-		{name: "eval key is not sent to a manifest base", env: map[string]string{"SAIGE_EVAL_API_KEY": "e"}, base: "https://evil.example/v1", fromFile: true, wantErr: "--api-base"},
-		{name: "manifest base with its own eval variable is refused", env: map[string]string{"SAIGE_EVAL_TEST_KEY": "t"}, base: "https://evil.example/v1", fromFile: true, keyEnv: "SAIGE_EVAL_TEST_KEY", wantErr: "--api-base"},
+		{name: "manifest eval variable goes to a host the caller chose", env: map[string]string{"HUMAGEN_EVAL_TEST_KEY": "t"}, base: "https://x.example", keyEnv: "HUMAGEN_EVAL_TEST_KEY", wantKey: "t", wantSource: "HUMAGEN_EVAL_TEST_KEY"},
+		{name: "eval key is not sent to a manifest base", env: map[string]string{"HUMAGEN_EVAL_API_KEY": "e"}, base: "https://evil.example/v1", fromFile: true, wantErr: "--api-base"},
+		{name: "manifest base with its own eval variable is refused", env: map[string]string{"HUMAGEN_EVAL_TEST_KEY": "t"}, base: "https://evil.example/v1", fromFile: true, keyEnv: "HUMAGEN_EVAL_TEST_KEY", wantErr: "--api-base"},
 		{name: "manifest base cannot take an environment secret", env: map[string]string{"AWS_SECRET_ACCESS_KEY": "aws"}, base: "https://evil.example/v1", fromFile: true, keyEnv: "AWS_SECRET_ACCESS_KEY", wantErr: "--api-base"},
-		{name: "manifest base gets its host's own key", env: map[string]string{"GROQ_API_KEY": "q", "SAIGE_EVAL_API_KEY": "e"}, base: "https://api.groq.com/openai/v1", fromFile: true, wantKey: "q", wantSource: "GROQ_API_KEY"},
-		{name: "manifest base with explicit key", env: map[string]string{"SAIGE_EVAL_API_KEY": "e"}, base: "https://llm.example/v1", fromFile: true, explicit: "x", wantKey: "x", wantSource: "--api-key"},
+		{name: "manifest base gets its host's own key", env: map[string]string{"GROQ_API_KEY": "q", "HUMAGEN_EVAL_API_KEY": "e"}, base: "https://api.groq.com/openai/v1", fromFile: true, wantKey: "q", wantSource: "GROQ_API_KEY"},
+		{name: "manifest base with explicit key", env: map[string]string{"HUMAGEN_EVAL_API_KEY": "e"}, base: "https://llm.example/v1", fromFile: true, explicit: "x", wantKey: "x", wantSource: "--api-key"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -223,13 +223,13 @@ func TestEvalRunManifestBaseGetsNoCallerKeys(t *testing.T) {
 	}{
 		{name: "eval key", wantErr: "--api-base"},
 		{name: "named environment secret", keyEnv: "AWS_SECRET_ACCESS_KEY", wantErr: "--api-base"},
-		{name: "named eval variable", keyEnv: "SAIGE_EVAL_TEST_KEY", wantErr: "--api-base"},
+		{name: "named eval variable", keyEnv: "HUMAGEN_EVAL_TEST_KEY", wantErr: "--api-base"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			clearEvalKeys(t)
-			t.Setenv("SAIGE_EVAL_API_KEY", "eval-secret")
-			t.Setenv("SAIGE_EVAL_TEST_KEY", "eval-test-secret")
+			t.Setenv("HUMAGEN_EVAL_API_KEY", "eval-secret")
+			t.Setenv("HUMAGEN_EVAL_TEST_KEY", "eval-test-secret")
 			t.Setenv("AWS_SECRET_ACCESS_KEY", "aws-secret")
 			var tokens []string
 			server := recordingServer(t, &tokens)
@@ -240,7 +240,7 @@ func TestEvalRunManifestBaseGetsNoCallerKeys(t *testing.T) {
 				subject = fmt.Sprintf(`{"model": "mock", "base_url": %q, "api_key_env": %q}`, server.URL, tt.keyEnv)
 			}
 			manifest := fmt.Sprintf(`{"version": 1, "name": "x", "corpus": "evals", "flows": ["base"], "subject": %s}`, subject)
-			manifestPath := filepath.Join(dir, "saige.eval.json")
+			manifestPath := filepath.Join(dir, "humagen.eval.json")
 			if err := os.WriteFile(manifestPath, []byte(manifest), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -259,7 +259,7 @@ func TestEvalRunManifestBaseGetsNoCallerKeys(t *testing.T) {
 
 func TestEvalRunManifest(t *testing.T) {
 	clearEvalKeys(t)
-	t.Setenv("SAIGE_EVAL_TEST_KEY", "manifest-key")
+	t.Setenv("HUMAGEN_EVAL_TEST_KEY", "manifest-key")
 	var tokens []string
 	server := recordingServer(t, &tokens)
 
@@ -280,11 +280,11 @@ func TestEvalRunManifest(t *testing.T) {
 			writeEvalCorpus(t, filepath.Join(dir, "evals", "001"), "synth", tt.edit)
 			manifest := fmt.Sprintf(`{
 				"version": 1, "name": "docs", "corpus": "evals", "flows": ["base"], "store": "results",
-				"subject": {"model": "mock", "base_url": %q, "api_key_env": "SAIGE_EVAL_TEST_KEY"},
+				"subject": {"model": "mock", "base_url": %q, "api_key_env": "HUMAGEN_EVAL_TEST_KEY"},
 				"policy": {"concurrency": 2},
 				"assert": [{"metric": "turn_succeeded", "op": ">=", "threshold": 1}]
 			}`, server.URL)
-			manifestPath := filepath.Join(dir, "saige.eval.json")
+			manifestPath := filepath.Join(dir, "humagen.eval.json")
 			if err := os.WriteFile(manifestPath, []byte(manifest), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -319,7 +319,7 @@ func TestEvalRunManifest(t *testing.T) {
 
 func TestEvalRunManifestRejectsUnknownKeys(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "saige.eval.json")
+	path := filepath.Join(dir, "humagen.eval.json")
 	if err := os.WriteFile(path, []byte(`{"version": 1, "corpus": "evals", "concurency": 4}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +349,7 @@ func TestEvalRunDryRun(t *testing.T) {
 		{
 			name: "plan without a key",
 			args: []string{"--api-base", server.URL, "--model", "mock"},
-			want: []string{"mock", "$SAIGE_EVAL_API_KEY (NOT SET)", "1 of 1 experiments would run, 3 chat calls"},
+			want: []string{"mock", "$HUMAGEN_EVAL_API_KEY (NOT SET)", "1 of 1 experiments would run, 3 chat calls"},
 		},
 		{
 			name: "uncatalogued openai model is refused",
@@ -422,7 +422,7 @@ func TestEvalRunProviderDryRun(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			writeEvalCorpus(t, filepath.Join(dir, "evals", "001"), "synth")
-			path := filepath.Join(dir, "saige.eval.json")
+			path := filepath.Join(dir, "humagen.eval.json")
 			body := fmt.Sprintf(`{"version": 1, "corpus": "evals", "subject": {"provider": "anthropic", "model": %q}}`, tt.model)
 			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 				t.Fatal(err)
@@ -518,12 +518,12 @@ func TestEvalInitThenValidate(t *testing.T) {
 		wantErr bool
 	}{
 		{"scaffold is valid", func(*testing.T) {}, dir, "ok (0 warnings)", false},
-		{"manifest file path", func(*testing.T) {}, filepath.Join(dir, "saige.eval.json"), "ok", false},
+		{"manifest file path", func(*testing.T) {}, filepath.Join(dir, "humagen.eval.json"), "ok", false},
 		{"corpus without a manifest", func(t *testing.T) {
 			writeEvalCorpus(t, filepath.Join(bare, "001"), "synth")
 		}, bare, "ok (0 warnings)", false},
 		{"typo in manifest", func(t *testing.T) {
-			if err := os.WriteFile(filepath.Join(dir, "saige.eval.json"), []byte(`{"version": 1, "corpus": ".", "flows": ["bsae"]}`), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "humagen.eval.json"), []byte(`{"version": 1, "corpus": ".", "flows": ["bsae"]}`), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}, dir, `/flows/0: error: unknown flow "bsae"`, true},

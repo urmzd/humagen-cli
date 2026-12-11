@@ -7,20 +7,20 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/urmzd/humagen-sdk/agent/tui"
+	"github.com/urmzd/humagen-cli/internal/tui"
 	kgtypes "github.com/urmzd/humagen-sdk/rag/knowledge/types"
 )
 
 // openKnowledgeGraph connects to the knowledge graph database (--db, then
-// SAIGE_KG_DB) and builds the shared graph. The returned cleanup closes the
+// HUMAGEN_KG_DB) and builds the shared graph. The returned cleanup closes the
 // graph and the pool. withEmbedder is set only for commands that embed (search,
 // ingest).
 func openKnowledgeGraph(ctx context.Context, dsn string, withEmbedder bool) (kgtypes.Graph, func(), error) {
 	if dsn == "" {
-		dsn = os.Getenv("SAIGE_KG_DB")
+		dsn = os.Getenv("HUMAGEN_KG_DB")
 	}
 	if dsn == "" {
-		return nil, nil, errors.New("--db or SAIGE_KG_DB is required")
+		return nil, nil, errors.New("--db or HUMAGEN_KG_DB is required")
 	}
 
 	pool, err := connectPostgres(ctx, dsn)
@@ -77,7 +77,7 @@ func newKgSearchCmd(ctx context.Context) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$SAIGE_KG_DB]")
+	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$HUMAGEN_KG_DB]")
 	cmd.Flags().StringVar(&query, "query", "", "Search query")
 	cmd.Flags().IntVar(&limit, "limit", 10, "Max results")
 	cmd.Flags().StringVar(&tmplName, "template", "default", "Output template (default|minimal|detailed)")
@@ -126,7 +126,7 @@ func newKgIngestCmd(ctx context.Context) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$SAIGE_KG_DB]")
+	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$HUMAGEN_KG_DB]")
 	cmd.Flags().StringVar(&name, "name", "", "Episode name")
 	cmd.Flags().StringVar(&text, "text", "", "Text content to ingest")
 	cmd.Flags().StringVar(&source, "source", "", "Source description")
@@ -164,7 +164,7 @@ func newKgGraphCmd(ctx context.Context) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$SAIGE_KG_DB]")
+	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$HUMAGEN_KG_DB]")
 	cmd.Flags().IntVar(&limit, "limit", 100, "Max relations to return")
 	cmd.Flags().StringVar(&tmplName, "template", "default", "Output template (default|minimal|detailed)")
 
@@ -204,7 +204,7 @@ func newKgNodeCmd(ctx context.Context) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$SAIGE_KG_DB]")
+	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$HUMAGEN_KG_DB]")
 	cmd.Flags().StringVar(&id, "id", "", "Entity UUID")
 	cmd.Flags().IntVar(&depth, "depth", 1, "Traversal depth")
 	cmd.Flags().StringVar(&tmplName, "template", "default", "Output template (default|minimal|detailed)")

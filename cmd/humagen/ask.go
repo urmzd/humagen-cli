@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/urmzd/humagen-cli/internal/tui"
 	agentsdk "github.com/urmzd/humagen-sdk/agent"
-	"github.com/urmzd/humagen-sdk/agent/tui"
 	"github.com/urmzd/humagen-sdk/agent/types"
 )
 
@@ -131,7 +131,7 @@ func newAgentRunCmd(ctx context.Context) *cobra.Command {
 	cmd.Flags().StringVar(&agentRef, "agent", "", "Run an agent definition: NAME or NAME@RANGE (see humagen agent list)")
 
 	cmd.Flags().StringVar(&sessionID, "session", "", "Create or continue a named session (letters, digits, hyphens and underscores)")
-	cmd.Flags().StringVar(&sessionsDir, "sessions-dir", "", "Session directory (default: user config directory/saige/sessions)")
+	cmd.Flags().StringVar(&sessionsDir, "sessions-dir", "", "Session directory (default: user config directory/humagen-cli/sessions)")
 	cmd.Flags().BoolVar(&trace, "trace", false, "Write load, session, provider and tool events as JSON lines to stderr")
 	return cmd
 }

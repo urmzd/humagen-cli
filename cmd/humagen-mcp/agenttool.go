@@ -19,7 +19,7 @@ import (
 )
 
 // defaultAgentTool is the agent tool's name unless --agent-tool sets one.
-const defaultAgentTool = "saige_agent"
+const defaultAgentTool = "humagen_agent"
 
 // agentFlags are the --agent-* flags.
 type agentFlags struct {

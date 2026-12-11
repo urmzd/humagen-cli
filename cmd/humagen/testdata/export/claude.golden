@@ -17,7 +17,7 @@ name: tidy
 description: Tidy up text files.
 license: MIT
 metadata:
-  generated-by: saige export
+  generated-by: humagen export
   owner: docs
 ---
 
@@ -28,7 +28,7 @@ sed -i 's/ *$//' "$1"
 == .mcp.json ==
 {
   "mcpServers": {
-    "saige-helper": {
+    "humagen-helper": {
       "type": "stdio",
       "command": "humagen-mcp",
       "args": [

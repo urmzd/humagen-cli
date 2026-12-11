@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/spf13/cobra"
-	"github.com/urmzd/humagen-sdk/agent/tui"
+	"github.com/urmzd/humagen-cli/internal/tui"
 	"github.com/urmzd/humagen-sdk/rag"
 	"github.com/urmzd/humagen-sdk/rag/source"
 	ragtypes "github.com/urmzd/humagen-sdk/rag/types"
@@ -94,7 +94,7 @@ no longer exist under the directory are deleted.
 By default the walk skips .git, .hg, .svn and node_modules, dot files and dot
 directories, file names that usually hold credentials (.env*, *.pem, *.key,
 id_rsa*, credentials*.json, *.tfstate and similar), and paths matched by
-.gitignore or .saigeignore. Skipped files are reported and never pruned.`,
+.gitignore or .humagenignore. Skipped files are reported and never pruned.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := tui.ResolveOutput(persistentFlagVars.isJSON(), tui.TemplateByName(tmplName))
 			out.Header(tui.OutputHeader{Operation: "knowledge sync"})
@@ -125,7 +125,7 @@ id_rsa*, credentials*.json, *.tfstate and similar), and paths matched by
 		},
 	}
 
-	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$SAIGE_RAG_DB]")
+	cmd.Flags().StringVar(&db, "db", "", "Postgres DSN [$HUMAGEN_RAG_DB]")
 	cmd.Flags().StringVar(&f.dir, "dir", "", "Directory to sync")
 	cmd.Flags().BoolVar(&f.recursive, "recursive", true, "Walk subdirectories")
 	cmd.Flags().StringSliceVar(&f.extensions, "ext", nil, "Only these file extensions, e.g. .md,.txt")
@@ -134,7 +134,7 @@ id_rsa*, credentials*.json, *.tfstate and similar), and paths matched by
 	cmd.Flags().BoolVar(&f.includeHidden, "include-hidden", false, "Walk dot files and dot directories")
 	cmd.Flags().BoolVar(&f.includeToolDirs, "include-tool-dirs", false, "Walk .git, .hg, .svn and node_modules (dot names also need --include-hidden)")
 	cmd.Flags().BoolVar(&f.allowSecretNames, "allow-secret-names", false, "Do not skip file names that usually hold credentials")
-	cmd.Flags().BoolVar(&f.noIgnoreFiles, "no-ignore-files", false, "Do not read .gitignore and .saigeignore")
+	cmd.Flags().BoolVar(&f.noIgnoreFiles, "no-ignore-files", false, "Do not read .gitignore and .humagenignore")
 	cmd.Flags().BoolVar(&prune, "prune", false, "Delete documents of files that no longer exist under --dir")
 	cmd.Flags().StringVar(&tmplName, "template", "default", "Output template (default|minimal|detailed)")
 

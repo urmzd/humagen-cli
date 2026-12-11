@@ -46,13 +46,13 @@ func hashEmbedder() ragtypes.VariantEmbedder {
 	}))
 }
 
-// ragTestPool connects to SAIGE_TEST_POSTGRES_DSN the way the CLI does and
+// ragTestPool connects to HUMAGEN_TEST_POSTGRES_DSN the way the CLI does and
 // empties the rag tables. It skips the test when the variable is unset.
 func ragTestPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dsn := os.Getenv("SAIGE_TEST_POSTGRES_DSN")
+	dsn := os.Getenv("HUMAGEN_TEST_POSTGRES_DSN")
 	if dsn == "" {
-		t.Skip("SAIGE_TEST_POSTGRES_DSN not set; skipping PostgreSQL test")
+		t.Skip("HUMAGEN_TEST_POSTGRES_DSN not set; skipping PostgreSQL test")
 	}
 	ctx := context.Background()
 

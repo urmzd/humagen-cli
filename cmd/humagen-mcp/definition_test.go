@@ -18,7 +18,7 @@ import (
 
 func writeDefinition(t *testing.T, dir, name, extra string) {
 	t.Helper()
-	body := "---\napiVersion: saige/v1\nname: " + name + "\nversion: 1.0.0\ndescription: The " + name + " agent.\n" +
+	body := "---\napiVersion: humagen/v1\nname: " + name + "\nversion: 1.0.0\ndescription: The " + name + " agent.\n" +
 		"model: anthropic/claude-haiku-5-5\n" + extra + "---\nYou are " + name + ".\n"
 	if err := os.WriteFile(filepath.Join(dir, name+".agent.md"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)

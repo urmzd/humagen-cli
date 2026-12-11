@@ -620,7 +620,7 @@ type junitMessage struct {
 }
 
 func writeCompareJUnit(w io.Writer, rep compareReport) error {
-	class := "saige.eval.compare." + rep.Candidate.Suite
+	class := "humagen.eval.compare." + rep.Candidate.Suite
 	suite := junitSuite{
 		Name: rep.Candidate.Suite,
 		Properties: []junitProperty{

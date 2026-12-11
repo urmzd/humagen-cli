@@ -6,12 +6,13 @@ Agent execution, persistent sessions, knowledge operations, and live evals from 
 go install ./cmd/humagen
 ```
 
-For public release assets, use the [install script](../../install.sh). Update in place with `humagen update`, or check without installing via `humagen update --check`. Updates are verified against the release's `SHA256SUMS`.
+For public release assets, use the [install script](../../install.sh). Update `humagen` and `humagenctl` in place with `humagen update`, or check without installing via `humagen update --check`. Updates are verified against each release's `SHA256SUMS`.
 
 ## Workspace
 
 ```sh
-humagen                           # Start or reconnect to the local server
+humagen                           # Open the terminal on the selected server
+humagen --web                     # Open the workspace console in the browser
 humagen configure                 # Open workspace settings
 humagen server status             # Inspect the selected server
 humagen server stop               # Stop the local server humagen started
@@ -20,7 +21,7 @@ humagen context use team
 humagen evals run smoke           # Submit the saved suite to the selected server
 ```
 
-Install `humagenctl` on PATH for local startup. Remote contexts need only the client.
+`humagen` installs `humagenctl`, the local server, when it is missing and asks you first. Remote contexts need only the client.
 The local server's log is `server-PORT.log` in the user cache directory, under `humagen-cli` (`%LocalAppData%\humagen-cli` on Windows). A log over 4 MiB is moved to `server-PORT.log.1` before the next start.
 When another service holds the local port, `humagen` says so. Set `HUMAGEN_LOCAL_URL` to another loopback port, such as `http://127.0.0.1:8090`.
 
@@ -28,37 +29,45 @@ When another service holds the local port, `humagen` says so. Set `HUMAGEN_LOCAL
 
 A context saved with `--token-env NAME` sends the token in `NAME`. When `NAME` is unset or empty, commands that make authenticated calls warn that no token is sent. These are `server status`, `configure --show`, `configure --file` and `evals run SUITE`. A sign-in refusal then names the variable.
 
-A bare `humagen` exits with status 2 when given a harness flag such as `--agents-dir`. Pass that flag to `humagen workbench` instead.
+A bare `humagen` works on the server, so it exits with status 2 when given a flag that only local agent runs read, such as `--agents-dir`. Pass those flags to `humagen agent run` or `humagen profile run`.
 
-## Terminal workbench
+## Terminal
 
-Run `humagen workbench` from a terminal to open a local multi-turn harness session. Type `/` to browse commands and skills. Use the arrow keys to select an item, Tab to fill it in, and Enter to submit. Type `/evals run --` to find flags, or `/help evals run` to read the command usage.
+Run `humagen` in a terminal to open a session on the selected server. Without a terminal, or with `--web`, it opens or prints the workspace console instead.
 
-Try `/evals` for the workflow, then `/evals validate PATH` to run the validator locally. Use `/evals ask <request>` to ask the assistant about the workflow, or describe the task in plain language. The assistant can inspect command help and recommend a command for you to run. Humagen only opens a model connection when you send a prompt.
-
-Use `/quit` to leave the workbench and Esc to cancel an active command. Run script and protocol commands from the shell as before. The workbench session stays in memory. Use `humagen agent run --session ID` for saved conversations.
-
-### Harness profiles
-
-Type `/profile ` to complete profiles in the working directory. Type
-`/profile NAME ` to complete an entry point. Press Enter to switch. If the
-profile has one entry point, Humagen selects it automatically. You can also
-pass a path to a `<name>.saige.yml` file. The header shows the active profile's
-name, version, and entry point.
-
-Humagen keeps a conversation for each profile revision and entry point until
-you quit. Switching starts a fresh transcript view. The agent resumes its
-conversation history when you return. Use `/profile default` for the workbench
-assistant and `/profile guide` for the profile management skill.
-
-```bash
-# Create and check a profile alongside its workspace.
-humagen profile init review.saige.yml --agent repo-steward@1.2.0 --entrypoint review
-humagen profile validate review.saige.yml --agents-dir examples/agents
-humagen workbench --agents-dir examples/agents
+```sh
+humagen                          # a new session; the first message starts it
+humagen "triage the open issues" # start with a first message
+humagen --agent researcher       # who answers a new session
+humagen -c                       # continue your latest session
+humagen -r th-123                # open a session by ID
+humagen --context team           # use the team server for this run only
 ```
 
-Then enter `/profile review` in the workbench.
+On the local server, agents work in your current directory, like a coding terminal: they read and change its files, and their tool approvals still apply. The welcome panel and the status line name the directory. A hosted server never sees your files: its agents work in its own sandbox. From the root or your home directory, `humagen` hands no directory to the agents.
+
+The terminal shows the session as the server stores it, so the console shows the same session. Finished messages go to your terminal's scrollback. The running answer streams below them with its tool calls. Each agent the session brings in gets one row while it works.
+
+| Key | Does |
+| --- | --- |
+| `enter` | Send. `alt+enter` adds a line. |
+| `@` | Complete an agent's name. The mention brings that agent in. |
+| `/` | Complete a command: `/new`, `/sessions`, `/agents`, `/approvals`, `/context`, `/stop`, `/web`, `/help`, `/quit`. `/context` switches this terminal to another saved server. |
+| `tab`, `enter` | Pick an agent at work and open or close its work. `ctrl+o` opens or closes every agent's work. |
+| `shift+tab` | Switch who decides tool calls: you, or the workspace's approval agent. |
+| `esc` | Stop the session's work, or close a menu. |
+| `y` / `n` | Allow or deny a tool call that waits for you. A choice takes `1`-`9`; a question takes a typed reply. |
+| `ctrl+c` twice | Leave. Work on the server continues. |
+
+The status line names the server, its storage, the approval mode and the session's tokens and cost. Memory storage is marked: its sessions end when the server stops.
+
+Local profiles (`<name>.humagen.yml`) run on this machine with `humagen profile run`:
+
+```bash
+humagen profile init review.humagen.yml --agent repo-steward@1.2.0 --entrypoint review
+humagen profile validate review.humagen.yml --agents-dir examples/agents
+humagen profile run review.humagen.yml review "Review the last commit" --agents-dir examples/agents
+```
 
 ## Agent runs and sessions
 
@@ -71,10 +80,10 @@ echo "Explain transformers" | humagen agent run -
 humagen agent run assistant --agents-dir examples/agents "What does go.mod declare?"
 humagen agent run repo-steward@^1 --session review --trace "Review this repository"
 humagen agent run repo-steward@^1 --session review --trace "Explain your first finding"
-humagen agent run - --rag-db "$SAIGE_RAG_DB" "What does the paper say about attention?"
+humagen agent run - --rag-db "$HUMAGEN_RAG_DB" "What does the paper say about attention?"
 ```
 
-Without `--session`, conversation state is ephemeral. With `--session ID`, a missing session is created and an existing one is restored. IDs contain 1-128 letters, digits, hyphens or underscores and start with a letter or digit. Files live under the OS user config directory in `saige/sessions`; `--sessions-dir` overrides it. Session files have mode 0600 and are replaced atomically. A lock prevents concurrent turns on the same session. After a process is killed, remove its `.json.lock` file only after confirming no process is still using that session.
+Without `--session`, conversation state is ephemeral. With `--session ID`, a missing session is created and an existing one is restored. IDs contain 1-128 letters, digits, hyphens or underscores and start with a letter or digit. Files live under the OS user config directory in `humagen/sessions`; `--sessions-dir` overrides it. Session files have mode 0600 and are replaced atomically. A lock prevents concurrent turns on the same session. After a process is killed, remove its `.json.lock` file only after confirming no process is still using that session.
 
 Definition sessions require the same resolved definition digest on subsequent turns, including its resolved sub-agents. Use a new ID after changing the definition. Ad hoc sessions can be continued with different model and tool flags. A failed turn saves any conversation state the SDK committed, so partial history is preserved.
 
@@ -136,7 +145,7 @@ curl -s -XPOST -H 'Content-Type: application/json' localhost:8787/v1/sessions/$s
 | POST | `/v1/sessions/{sid}/artifacts` | Upload media; the body is the bytes and `Content-Type` their media type (`?media_type=` overrides it, `?filename=` names it): `201 {ref, sha256, size, media_type, filename, url}`. `413` over `--max-upload` (32 MiB), `507` over `--artifact-budget` (256 MiB per session) or `--artifact-total-budget` (512 MiB server-wide). |
 | GET | `/v1/sessions/{sid}/artifacts/{sha256}` | The bytes, served as an attachment |
 | POST | `/v1/sessions/{sid}/turns` | `{parts}` starts a turn: `202 {turn_id}`. `409` while another turn in the session runs; `429` after `--max-turns` or when retained history is full. `{message}` (text only) is deprecated and still accepted. |
-| GET | `/v1/sessions/{sid}/turns/{tid}/events` | SSE stream. `Last-Event-ID` (or `?after=`) resumes after that seq. Ends after the turn's last event. `410 {oldest_seq}` when the next event is no longer kept (see below). `?wire=1` or `Accept: application/vnd.saige.events+json;v=1` selects wire version 1; `?format=agui` selects AG-UI events. |
+| GET | `/v1/sessions/{sid}/turns/{tid}/events` | SSE stream. `Last-Event-ID` (or `?after=`) resumes after that seq. Ends after the turn's last event. `410 {oldest_seq}` when the next event is no longer kept (see below). `?wire=1` or `Accept: application/vnd.humagen.events+json;v=1` selects wire version 1; `?format=agui` selects AG-UI events. |
 | POST | `/v1/sessions/{sid}/turns/{tid}/interrupts/{tool_call_id}` | `{approved, message, modified_args, grant}` answers a `marker` event. An optional `grant` (`scope`: `once`, `tool`, `args` or `session`; `match`; `expires_at`) approves later calls it covers for the rest of the session. An invalid, expired, or refused grant is a `400`. A sub-agent's call id contains `/` (`<delegation id>/<child id>`); send it as-is or percent-encoded. `404` when nothing is pending for that call. |
 | POST | `/v1/sessions/{sid}/turns/{tid}/cancel` | Cancel the turn |
 | GET | `/v1/sessions/{sid}/turns/{tid}` | `{done, last_seq, error}` |
@@ -153,7 +162,7 @@ A turn's `parts` use the shared part codec: `{"type":"text","text":...}` and med
 | `inline_too_large` | Inline `data` over 256 KiB, or a body over 1 MiB. Upload it instead. |
 | `bad_body` | Malformed JSON, an unknown part type, or no content. |
 
-Events use wire version 2 (`part.start`, `part.delta`, `part.end`), and the `Saige-Wire-Version` response header names the version. A version 1 client gets `text.*`, `reasoning.*` and `tool.call.*` events; output with no version 1 form, such as produced images and refusals, arrives as an `error` event with code `wire_unrepresentable`. Media over 256 KiB in a run's output (a tool's image, a produced image) is stored in the session's artifacts and sent as its `ref` (in version 1, as its `uri`); download it from `/v1/sessions/{sid}/artifacts/{sha256}`. In the AG-UI stream, media and refusals are `CUSTOM` events named `saige.media` (with a `url`) and `saige.refusal`.
+Events use wire version 2 (`part.start`, `part.delta`, `part.end`), and the `Humagen-Wire-Version` response header names the version. A version 1 client gets `text.*`, `reasoning.*` and `tool.call.*` events; output with no version 1 form, such as produced images and refusals, arrives as an `error` event with code `wire_unrepresentable`. Media over 256 KiB in a run's output (a tool's image, a produced image) is stored in the session's artifacts and sent as its `ref` (in version 1, as its `uri`); download it from `/v1/sessions/{sid}/artifacts/{sha256}`. In the AG-UI stream, media and refusals are `CUSTOM` events named `humagen.media` (with a `url`) and `humagen.refusal`.
 
 Retained conversation and replay state is bounded independently of artifacts. By default, one session may retain 32 MiB of cumulative request/event history, 16 MiB of replay events, and 128 successful turns; all sessions share a 256 MiB history-and-replay budget. Old replay events are evicted first and produce the same `410` or `gap` recovery flow described above. Delete the session or wait for its idle expiry to release all of its reservations.
 
@@ -163,7 +172,7 @@ A session with no running turn is dropped after `--idle-ttl` (default 1h). A run
 
 Safety rules:
 
-- **Localhost by default.** Binding to a non-loopback address requires `--token` or `SAIGE_SERVE_TOKEN`, sent as `Authorization: Bearer <token>`. Without a token, requests whose `Host` is not a loopback name are refused.
+- **Localhost by default.** Binding to a non-loopback address requires `--token` or `HUMAGEN_SERVE_TOKEN`, sent as `Authorization: Bearer <token>`. Without a token, requests whose `Host` is not a loopback name are refused.
 - **JSON-only POSTs.** Every POST must send `Content-Type: application/json`, which a cross-site form cannot do without a CORS preflight the server never grants. An upload sends its media type instead, which may not be one a form can send (`text/plain`, `multipart/form-data`, `application/x-www-form-urlencoded`).
 - **Client media is checked.** Vendor file IDs and non-`https` URIs are refused, and a `ref` resolves only within its session. Downloads are attachments with `nosniff` and a sandbox CSP, never rendered in the server's origin.
 - **Grants are explicit.** Only a client's approval creates a grant, it never covers a destructive tool, and `--deny-after N` stops asking about a tool after N denials in a session. See [approval policy and grants](https://github.com/urmzd/humagen-sdk/tree/main/docs/guides/approval-policy.md).
@@ -182,46 +191,46 @@ Safety rules:
 
 ## Knowledge: documents
 
-`knowledge` defaults to `--backend rag`. Search and ingest also support `--backend kg`; show, sync and delete are RAG-only. Graph inspection always uses KG. Unsupported backend/flag combinations fail before opening the database. Existing `SAIGE_RAG_DB` and `SAIGE_KG_DB` variables select each backend’s database.
+`knowledge` defaults to `--backend rag`. Search and ingest also support `--backend kg`; show, sync and delete are RAG-only. Graph inspection always uses KG. Unsupported backend/flag combinations fail before opening the database. Existing `HUMAGEN_RAG_DB` and `HUMAGEN_KG_DB` variables select each backend’s database.
 
 Results are printed as indented JSON. Pass `--format json` for the plain JSON renderer (no header or styling), suitable for scripting.
 
 Ingest and search use the same embedding provider (`--embed-provider`, defaulting to the LLM provider) and retrieve by vector similarity, so a search finds documents ingested by an earlier run. Use the same embedding settings for both.
 
 ```bash
-humagen knowledge ingest --db "$SAIGE_RAG_DB" --file paper.pdf --mime application/pdf
-humagen knowledge sync --db "$SAIGE_RAG_DB" --dir docs --include '**/*.md' --exclude 'drafts/**' --prune
-humagen knowledge search --db "$SAIGE_RAG_DB" --query "attention mechanism"
-humagen knowledge show --db "$SAIGE_RAG_DB" --uuid <variant-uuid>
-humagen knowledge delete --db "$SAIGE_RAG_DB" --uuid <doc-uuid>
+humagen knowledge ingest --db "$HUMAGEN_RAG_DB" --file paper.pdf --mime application/pdf
+humagen knowledge sync --db "$HUMAGEN_RAG_DB" --dir docs --include '**/*.md' --exclude 'drafts/**' --prune
+humagen knowledge search --db "$HUMAGEN_RAG_DB" --query "attention mechanism"
+humagen knowledge show --db "$HUMAGEN_RAG_DB" --uuid <variant-uuid>
+humagen knowledge delete --db "$HUMAGEN_RAG_DB" --uuid <doc-uuid>
 ```
 
-`knowledge sync` walks `--dir` and ingests new files, replaces changed ones in place, and with `--prune` deletes documents of files that no longer exist. It skips `.git`, `.hg`, `.svn`, `node_modules`, dot paths, secret file names (`.env*`, `*.pem`, `*.key`, `id_rsa*` and similar), and paths in `.gitignore` or `.saigeignore`. `--include-hidden`, `--include-tool-dirs`, `--allow-secret-names` and `--no-ignore-files` turn those off; `--include` and `--exclude` add doublestar globs relative to `--dir`. The output lists skipped paths with a count per reason, and skipped paths are never pruned.
+`knowledge sync` walks `--dir` and ingests new files, replaces changed ones in place, and with `--prune` deletes documents of files that no longer exist. It skips `.git`, `.hg`, `.svn`, `node_modules`, dot paths, secret file names (`.env*`, `*.pem`, `*.key`, `id_rsa*` and similar), and paths in `.gitignore` or `.humagenignore`. `--include-hidden`, `--include-tool-dirs`, `--allow-secret-names` and `--no-ignore-files` turn those off; `--include` and `--exclude` add doublestar globs relative to `--dir`. The output lists skipped paths with a count per reason, and skipped paths are never pruned.
 
 ## Knowledge: graph
 
 `knowledge ingest --backend kg` extracts entities and relations with the LLM selected by `--provider`/`--model` and embeds them with the embedding provider. Search uses the embedding provider; graph export and neighbors need only the database.
 
 ```bash
-humagen knowledge ingest --backend kg --db "$SAIGE_KG_DB" --name "meeting" --text "Alice presented the roadmap."
-humagen knowledge search --backend kg --db "$SAIGE_KG_DB" --query "Who presented?"
-humagen knowledge graph export  --db "$SAIGE_KG_DB" --limit 50
-humagen knowledge graph neighbors   --db "$SAIGE_KG_DB" --id <entity-uuid> --depth 2
+humagen knowledge ingest --backend kg --db "$HUMAGEN_KG_DB" --name "meeting" --text "Alice presented the roadmap."
+humagen knowledge search --backend kg --db "$HUMAGEN_KG_DB" --query "Who presented?"
+humagen knowledge graph export  --db "$HUMAGEN_KG_DB" --limit 50
+humagen knowledge graph neighbors   --db "$HUMAGEN_KG_DB" --id <entity-uuid> --depth 2
 ```
 
 ## Live Evals
 
-Run a multi-turn eval corpus against any OpenAI-compatible API or a saige provider (see [eval/harness](https://github.com/urmzd/humagen-sdk/tree/main/eval/harness/README.md)):
+Run a multi-turn eval corpus against any OpenAI-compatible API or an SDK provider (see [eval/harness](https://github.com/urmzd/humagen-sdk/tree/main/eval/harness/README.md)):
 
 ```bash
-humagen evals init evals                          # scaffold a sample corpus and saige.eval.json
+humagen evals init evals                          # scaffold a sample corpus and humagen.eval.json
 humagen evals validate evals                      # check the manifest and corpus offline
-humagen evals run --manifest evals/saige.eval.json --dry-run   # preflight and print the plan
-humagen evals run --manifest evals/saige.eval.json             # --experiments-dir is optional with a manifest
+humagen evals run --manifest evals/humagen.eval.json --dry-run   # preflight and print the plan
+humagen evals run --manifest evals/humagen.eval.json             # --experiments-dir is optional with a manifest
 humagen evals run --experiments-dir evals --model gpt-6-luna --flows base --force
 humagen evals run --experiments-dir evals --store eval-results --suite docs   # also record the run for humagen evals list/show
-humagen evals run --manifest evals/saige.eval.json --store eval-results --resume <run-id>
-humagen evals run --manifest evals/saige.eval.json --concurrency 4 --assert 'aggregate:latency_ms<=2000'
+humagen evals run --manifest evals/humagen.eval.json --store eval-results --resume <run-id>
+humagen evals run --manifest evals/humagen.eval.json --concurrency 4 --assert 'aggregate:latency_ms<=2000'
 humagen evals list --store eval-results [--suite S] [--limit N]
 humagen evals show <run-id> --store eval-results
 humagen evals compare <run-id> --store eval-results            # regression gate against the previous succeeded run
@@ -234,7 +243,7 @@ humagen evals scorers
 
 `runs`, `show` and `scorers` accept `--format json`. `compare` accepts `--format human|markdown|junit|json`.
 
-The API key is chosen by the host the request goes to, never by the first variable that happens to be set: `--api-key`, then the variable the manifest names with `api_key_env` (only the host's own variable or a `SAIGE_EVAL_*` variable), then `SAIGE_EVAL_API_KEY`, then the host's own key (`OPENAI_API_KEY` for api.openai.com, `GEMINI_API_KEY` or `GOOGLE_API_KEY` for Gemini, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `MISTRAL_API_KEY`, `GITHUB_TOKEN` for GitHub Models). The base URL comes from `--api-base`, the manifest, `SAIGE_EVAL_API_BASE`, or `OPENAI_BASE_URL`. A base URL from the manifest receives only `--api-key` or the host's own variable; confirm it with `--api-base` to send it `SAIGE_EVAL_API_KEY` or a `SAIGE_EVAL_*` variable.
+The API key is chosen by the host the request goes to, never by the first variable that happens to be set: `--api-key`, then the variable the manifest names with `api_key_env` (only the host's own variable or a `HUMAGEN_EVAL_*` variable), then `HUMAGEN_EVAL_API_KEY`, then the host's own key (`OPENAI_API_KEY` for api.openai.com, `GEMINI_API_KEY` or `GOOGLE_API_KEY` for Gemini, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `MISTRAL_API_KEY`, `GITHUB_TOKEN` for GitHub Models). The base URL comes from `--api-base`, the manifest, `HUMAGEN_EVAL_API_BASE`, or `OPENAI_BASE_URL`. A base URL from the manifest receives only `--api-key` or the host's own variable; confirm it with `--api-base` to send it `HUMAGEN_EVAL_API_KEY` or a `HUMAGEN_EVAL_*` variable.
 
 Each script gets an `outputs/` directory and a `metrics.json`. `--continue-on-error` (default true) keeps running after a failed experiment, writes `<experiment>/error.json`, and exits non-zero with all failures joined. A script or edit turn whose request fails on infrastructure (a rate limit, an outage, a timeout, bad credentials, an unreachable endpoint, or cancellation) is inconclusive rather than failed, since the model never answered.
 
@@ -251,14 +260,14 @@ Errors are printed once, as `error: <msg>`. `humagen evals compare` pairs the ca
 
 ## Presets and the Catalog
 
-Model capabilities and named presets come from the model catalog: the embedded default, then `~/.config/saige/catalog.json`, then `.saige/catalog.json` in the project, then `SAIGE_CATALOG`, then each `--catalog` (a path, `file://` or `https://` URL).
+Model capabilities and named presets come from the model catalog: the embedded default, then `~/.config/humagen-cli/catalog.json`, then `.humagen/catalog.json` in the project, then `HUMAGEN_CATALOG`, then each `--catalog` (a path, `file://` or `https://` URL).
 
 | Flag | Env | Effect |
 | --- | --- | --- |
-| `--preset` | `SAIGE_PRESET` | Run a catalog preset: an ordered chain whose entries each carry their own options. |
+| `--preset` | `HUMAGEN_PRESET` | Run a catalog preset: an ordered chain whose entries each carry their own options. |
 | `--model` | | A one-entry chain from the catalog's model defaults; the provider comes from `--provider` or is inferred from the model. |
-| `--provider` | `SAIGE_PROVIDER` | The adapter to use: `anthropic`, `openai`, `google`, `vertex` (Google models through Vertex AI) or `ollama` (open-weight models on a local Ollama runtime). Without `--model`, run the preset of that name. |
-| `--catalog` | `SAIGE_CATALOG` | Add a catalog layer (repeatable). |
+| `--provider` | `HUMAGEN_PROVIDER` | The adapter to use: `anthropic`, `openai`, `google`, `vertex` (Google models through Vertex AI) or `ollama` (open-weight models on a local Ollama runtime). Without `--model`, run the preset of that name. |
+| `--catalog` | `HUMAGEN_CATALOG` | Add a catalog layer (repeatable). |
 
 ```bash
 humagen catalog show                    # the preset that would run, with option origins and hashes
@@ -270,7 +279,7 @@ humagen catalog schema                  # the JSON Schema of the file format
 humagen catalog migrate my-catalog.json --write   # convert a version 1 layer to version 2 in place
 ```
 
-A project catalog is checked against an allowlist: it may not set `base_url`, `api_key_env`, a server tool's `mcp_server`, `routing.failover_on_content_filter`, `routing.failover_on_auth`, `inherit_default` or `dials` unless `SAIGE_TRUST_PROJECT_CATALOG=1` is set or the file is also named with `--catalog` (then it is loaded once, as that flag's layer). See [model catalog and presets](https://github.com/urmzd/humagen-sdk/tree/main/docs/reference/catalog.md).
+A project catalog is checked against an allowlist: it may not set `base_url`, `api_key_env`, a server tool's `mcp_server`, `routing.failover_on_content_filter`, `routing.failover_on_auth`, `inherit_default` or `dials` unless `HUMAGEN_TRUST_PROJECT_CATALOG=1` is set or the file is also named with `--catalog` (then it is loaded once, as that flag's layer). See [model catalog and presets](https://github.com/urmzd/humagen-sdk/tree/main/docs/reference/catalog.md).
 
 ## Stored Trees
 
@@ -283,7 +292,7 @@ humagen tree migrate "$DATABASE_URL" --write    # rewrite them
 
 ## Agent Definitions
 
-An agent definition is a Markdown file with YAML frontmatter: `*.agent.md`, or any `.md` file in a directory named `agents`. Directories are searched lowest precedence first: `~/.config/saige/agents`, the project's `.saige/agents`, then each `--agents-dir`.
+An agent definition is a Markdown file with YAML frontmatter: `*.agent.md`, or any `.md` file in a directory named `agents`. Directories are searched lowest precedence first: `~/.config/humagen-cli/agents`, the project's `.humagen/agents`, then each `--agents-dir`.
 
 ```bash
 humagen agent list                        # every definition, highest version first
@@ -300,7 +309,7 @@ humagen agent run --agent assistant "question"  # also serve (one pinned agent p
 | `--mcp-config` | MCP configuration file whose servers a definition's `tools.mcp` may name. |
 | `--agents-reload` | On `serve --agent`: reload the definitions this often, so new sessions see edits. |
 
-A project's `.saige/agents` is untrusted unless `SAIGE_TRUST_PROJECT_AGENTS=1` or it is named with `--agents-dir`: it may not connect to MCP servers, use memory, loosen approvals, or use the `exec` and `web` harness groups. See [agent definitions](https://github.com/urmzd/humagen-sdk/tree/main/docs/guides/agent-definitions.md).
+A project's `.humagen/agents` is untrusted unless `HUMAGEN_TRUST_PROJECT_AGENTS=1` or it is named with `--agents-dir`: it may not connect to MCP servers, use memory, loosen approvals, or use the `exec` and `web` harness groups. See [agent definitions](https://github.com/urmzd/humagen-sdk/tree/main/docs/guides/agent-definitions.md).
 
 ## Harnesses and ACP
 
@@ -310,14 +319,14 @@ Run a definition inside another harness or editor. See [harnesses](https://githu
 humagen export claude --agent reviewer --dry-run   # also codex, gemini, opencode, cursor, skills; --user for user-level files
 humagen import --dry-run                           # Claude Code and Codex skills and Cursor rules into .agents/skills
 humagen launch codex --agent reviewer -- exec "review the last commit"
-humagen acp --agent reviewer --sessions-dir ~/.local/state/saige/acp   # ACP agent over stdio for Zed, JetBrains, Neovim, Emacs
+humagen acp --agent reviewer --sessions-dir ~/.local/state/humagen-cli/acp   # ACP agent over stdio for Zed, JetBrains, Neovim, Emacs
 humagen approvals list                             # approvals held for MCP clients without elicitation
 humagen approvals approve TOKEN --grant tool
 ```
 
 ## Provider Auto-Detection
 
-`--provider` names a saige adapter, not always a model vendor: `ollama` is a local runtime that serves open-weight models such as qwen3.5:4b. See [vendors, runtimes and adapters](https://github.com/urmzd/humagen-sdk/tree/main/docs/architecture/concepts.md#vendors-runtimes-and-adapters).
+`--provider` names a SDK adapter, not always a model vendor: `ollama` is a local runtime that serves open-weight models such as qwen3.5:4b. See [vendors, runtimes and adapters](https://github.com/urmzd/humagen-sdk/tree/main/docs/architecture/concepts.md#vendors-runtimes-and-adapters).
 
 Without `--preset`, `--model` or `--provider`, the CLI runs one vendor: the first entry of the catalog's `default_preset` that can serve. The shipped order is Anthropic, OpenAI, Google (whichever key is set first), then a local Ollama server: it runs `qwen3.5:4b` when that is pulled, else another pulled chat model. With none available, it tells you to set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (or a Google key), to start Ollama, or, when Ollama runs with no chat model, to run `ollama pull qwen3.5:4b`. `--provider ollama` uses the same rule; `--model` names the model exactly. Cross-vendor failover is opt-in: pass `--preset default`. Each vendor's preset runs its cheapest current model (claude-haiku-5-5, gpt-6-luna, gemini-3.1-flash-lite); `--preset anthropic-quality`, `openai-quality` or `google-quality` runs the mid tier. For Vertex AI, set `GOOGLE_GENAI_USE_VERTEXAI=true` and `GOOGLE_CLOUD_PROJECT` (and optionally `GOOGLE_CLOUD_LOCATION`, default `global`), or pass `--provider vertex`; it authenticates with Application Default Credentials. `--base-url` applies to the selected adapter's entries; on a multi-vendor preset add `--provider`.
 
@@ -327,7 +336,7 @@ Without `--preset`, `--model` or `--provider`, the CLI runs one vendor: the firs
 
 ## Related
 
-- [`humagen-mcp`](../saige-mcp/README.md): expose saige tools to Claude Code, Codex, and other MCP clients
+- [`humagen-mcp`](../humagen-mcp/README.md): expose SDK tools to Claude Code, Codex, and other MCP clients
 - [`agent`](https://github.com/urmzd/humagen-sdk/tree/main/agent/README.md): the agent runtime
 - [Root README](../../README.md): project overview and installation
 

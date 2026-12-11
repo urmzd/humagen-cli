@@ -13,7 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	saigemcp "github.com/urmzd/humagen-sdk/agent/mcp"
+	sdkmcp "github.com/urmzd/humagen-sdk/agent/mcp"
 	agenttypes "github.com/urmzd/humagen-sdk/agent/types"
 )
 
@@ -174,8 +174,8 @@ func TestMCPToolsProbeAndListConfiguredServers(t *testing.T) {
 	ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return upstream }, nil))
 	t.Cleanup(ts.Close)
 
-	specs, err := saigemcp.ParseConfig([]byte(`{"mcpServers": {"up": {"type": "http", "url": "`+ts.URL+`"}}}`),
-		saigemcp.WithConfigHTTPClient(nil))
+	specs, err := sdkmcp.ParseConfig([]byte(`{"mcpServers": {"up": {"type": "http", "url": "`+ts.URL+`"}}}`),
+		sdkmcp.WithConfigHTTPClient(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestMCPToolsProbeAndListConfiguredServers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cat saigemcp.Catalog
+	var cat sdkmcp.Catalog
 	if err := json.Unmarshal([]byte(out), &cat); err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestMCPToolsProbeAndListConfiguredServers(t *testing.T) {
 }
 
 func TestMCPToolsOnlyReachConfiguredServers(t *testing.T) {
-	specs, err := saigemcp.ParseConfig([]byte(`{"mcpServers": {"up": {"type": "http", "url": "http://127.0.0.1:1/mcp"}}}`))
+	specs, err := sdkmcp.ParseConfig([]byte(`{"mcpServers": {"up": {"type": "http", "url": "http://127.0.0.1:1/mcp"}}}`))
 	if err != nil {
 		t.Fatal(err)
 	}

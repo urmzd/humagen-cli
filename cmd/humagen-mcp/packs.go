@@ -7,7 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	saigemcp "github.com/urmzd/humagen-sdk/agent/mcp"
+	sdkmcp "github.com/urmzd/humagen-sdk/agent/mcp"
 	agenttypes "github.com/urmzd/humagen-sdk/agent/types"
 	kgtool "github.com/urmzd/humagen-sdk/rag/knowledge/tool"
 	kgtypes "github.com/urmzd/humagen-sdk/rag/knowledge/types"
@@ -108,7 +108,7 @@ func buildRegistry(ctx context.Context, cfg packConfig) (*agenttypes.ToolRegistr
 	}
 
 	if cfg.packs[packMCP] && cfg.mcpConfig != "" {
-		specs, err := saigemcp.LoadConfig(cfg.mcpConfig)
+		specs, err := sdkmcp.LoadConfig(cfg.mcpConfig)
 		if err != nil {
 			cleanup()
 			return nil, func() {}, err

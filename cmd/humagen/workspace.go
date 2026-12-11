@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -17,7 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
-	"github.com/urmzd/humagen-sdk/platformclient"
+	humagenapi "github.com/urmzd/humagen/pkg/client"
 	"golang.org/x/term"
 )
 
@@ -36,7 +37,7 @@ func newServerCmd() *cobra.Command {
 // stopLocalServer stops the local context's server when humagen started it.
 func stopLocalServer(cmd *cobra.Command, _ []string) error {
 	address := localAddress()
-	client, err := platformclient.New(address, "")
+	client, err := humagenapi.New(address, "")
 	if err != nil {
 		return err
 	}
@@ -52,14 +53,17 @@ func stopLocalServer(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// workbenchOnlyFlags names the explicitly set flags that only the terminal
-// workbench and the harness commands read, so a bare humagen can refuse them.
-func workbenchOnlyFlags(cmd *cobra.Command) []string {
+// localOnlyFlags names the explicitly set flags that only the commands that
+// run agents on this machine read, so a bare humagen, which works on the
+// server, can refuse them.
+func localOnlyFlags(cmd *cobra.Command) []string {
 	var names []string
 	cmd.Flags().Visit(func(f *pflag.Flag) {
-		if f.Name != "no-browser" && f.Name != "format" {
-			names = append(names, "--"+f.Name)
+		switch f.Name {
+		case "format", "web", "continue", "resume", "agent", "context":
+			return
 		}
+		names = append(names, "--"+f.Name)
 	})
 	return names
 }
@@ -75,10 +79,10 @@ func newConfigureCmd() *cobra.Command {
 
 // selection is the selected context's server and what its readiness probe said.
 type selection struct {
-	client *platformclient.Client
+	client *humagenapi.Client
 	name   string
 	target serverTarget
-	status platformclient.Status
+	status humagenapi.Status
 }
 
 // label names the context and its address for messages.
@@ -106,7 +110,7 @@ var forbiddenReply = regexp.MustCompile(`^server returned 403\b`)
 // authError explains an authenticated call that the server refused for want
 // of sign-in or a token, naming an unset token variable.
 func authError(s selection, err error) error {
-	if err == nil || (!errors.Is(err, platformclient.ErrSignInRequired) && !forbiddenReply.MatchString(err.Error())) {
+	if err == nil || (!errors.Is(err, humagenapi.ErrSignInRequired) && !forbiddenReply.MatchString(err.Error())) {
 		return err
 	}
 	switch {
@@ -151,13 +155,13 @@ func serverError(name string, target serverTarget, err error) error {
 			cause = op.Err
 		}
 		return fmt.Errorf("cannot reach %s at %s (%v)", name, target.URL, cause)
-	case errors.Is(err, platformclient.ErrNotHumagenServer) && name == "local":
+	case errors.Is(err, humagenapi.ErrNotHumagenServer) && name == "local":
 		host := target.URL
 		if u, perr := url.Parse(target.URL); perr == nil {
 			host = u.Host
 		}
 		return fmt.Errorf("%s is taken by something that is not a Humagen server (%w); set HUMAGEN_LOCAL_URL to another loopback port, such as http://127.0.0.1:8090", host, err)
-	case errors.Is(err, platformclient.ErrNotHumagenServer):
+	case errors.Is(err, humagenapi.ErrNotHumagenServer):
 		return fmt.Errorf("%s does not answer as a Humagen server (%w); check the address with humagen context list", label, err)
 	}
 	return fmt.Errorf("%s: %w", label, err)
@@ -172,31 +176,60 @@ func selectedServer(cmd *cobra.Command, autoStart bool) (selection, error) {
 	if err != nil {
 		return selection{}, err
 	}
-	sel := selection{name: cfg.Active, target: cfg.Servers[cfg.Active]}
+	name := cfg.Active
+	if f := cmd.Flags().Lookup("context"); f != nil && f.Changed {
+		name = f.Value.String()
+	}
+	return serverFor(cmd, cfg, name, autoStart, false)
+}
+
+// serverFor selects the context name of cfg, starting the local server when
+// name is local and autoStart is set. quiet asks nothing and prints nothing,
+// for a terminal that is already drawing.
+func serverFor(cmd *cobra.Command, cfg contextConfig, name string, autoStart, quiet bool) (selection, error) {
+	target, ok := cfg.Servers[name]
+	if !ok {
+		return selection{}, exitError{code: exitInvalid, err: fmt.Errorf("no context named %q; list them with humagen context list", name)}
+	}
+	var err error
+	sel := selection{name: name, target: target}
 	token := ""
 	if sel.target.TokenEnv != "" {
 		token = os.Getenv(sel.target.TokenEnv)
 	}
-	sel.client, err = platformclient.New(sel.target.URL, token)
+	sel.client, err = humagenapi.New(sel.target.URL, token)
 	if err != nil {
 		return selection{}, err
 	}
-	if cfg.Active == "local" && autoStart {
+	if name == "local" && autoStart {
+		interactive := !quiet && terminalFile(cmd.InOrStdin()) && terminalFile(cmd.OutOrStdout())
+		installer := &updater{client: &http.Client{Timeout: 5 * time.Minute}, goos: runtime.GOOS, goarch: runtime.GOARCH, out: cmd.ErrOrStderr()}
+		// Something already listening needs no humagenctl: a server in Docker
+		// or under a development supervisor, or another service, which the
+		// start below names.
+		if !listening(sel.target.URL) {
+			if err := ensureServerBinary(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), interactive, installer); err != nil {
+				return selection{}, err
+			}
+		}
 		logDir, derr := localLogDirectory()
 		if derr != nil {
 			return selection{}, derr
 		}
 		rotateLocalLog(logDir, sel.target.URL)
-		opts := platformclient.LocalStart{Directory: logDir, Output: cmd.ErrOrStderr()}
-		if terminalFile(cmd.InOrStdin()) && terminalFile(cmd.OutOrStdout()) {
+		opts := humagenapi.LocalStart{Directory: logDir, Output: cmd.ErrOrStderr()}
+		if quiet {
+			opts.Output = io.Discard
+		}
+		if interactive {
 			opts.SetupInput = cmd.InOrStdin()
 		}
 		sel.status, err = sel.client.EnsureLocal(cmd.Context(), opts)
 	} else {
 		sel.status, err = sel.client.Status(cmd.Context())
 	}
-	if errors.Is(err, platformclient.ErrSignInRequired) {
-		sel.status = platformclient.Status{Status: signInStatus}
+	if errors.Is(err, humagenapi.ErrSignInRequired) {
+		sel.status = humagenapi.Status{Status: signInStatus}
 		return sel, nil
 	}
 	if err != nil {
@@ -337,7 +370,7 @@ func runSuite(cmd *cobra.Command, suite string) error {
 	}
 	warnUnsetToken(cmd, sel)
 	if sel.status.Status == signInStatus && os.Getenv(sel.target.TokenEnv) == "" {
-		return authError(sel, platformclient.ErrSignInRequired)
+		return authError(sel, humagenapi.ErrSignInRequired)
 	}
 	data, err := sel.client.RunSuite(cmd.Context(), suite)
 	if err != nil {
@@ -392,4 +425,18 @@ func openWorkspaceURL(address string) error {
 		cmd = exec.Command("xdg-open", address)
 	}
 	return cmd.Run()
+}
+
+// listening reports whether something accepts connections at address.
+func listening(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	conn, err := net.DialTimeout("tcp", u.Host, 500*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
 }

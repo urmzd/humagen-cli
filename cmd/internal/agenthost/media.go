@@ -45,7 +45,7 @@ type Artifact struct {
 	Data      []byte
 }
 
-// Ref is the artifact's saige-artifact:// reference.
+// Ref is the artifact's humagen-artifact:// reference.
 func (a Artifact) Ref() string { return types.ArtifactScheme + a.Digest }
 
 // Source returns a source for the artifact: its reference, digest and size,
@@ -164,7 +164,7 @@ func (s *Artifacts) Get(id string) (Artifact, bool) {
 	return a, ok
 }
 
-// Lookup returns the artifact a saige-artifact:// reference names.
+// Lookup returns the artifact a humagen-artifact:// reference names.
 func (s *Artifacts) Lookup(ref string) (Artifact, bool) {
 	id, ok := strings.CutPrefix(ref, types.ArtifactScheme)
 	if !ok {
@@ -179,7 +179,7 @@ type ClientParts struct {
 	// MaxInline caps the inline bytes of one part. Zero means
 	// types.DefaultMaxInlineBytes; a negative value means no limit.
 	MaxInline int
-	// Artifacts resolves the client's saige-artifact:// refs and stores
+	// Artifacts resolves the client's humagen-artifact:// refs and stores
 	// its inline bytes, so the run's record keeps a ref. Nil refuses refs.
 	Artifacts *Artifacts
 }

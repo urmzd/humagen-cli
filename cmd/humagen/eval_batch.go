@@ -24,7 +24,7 @@ const evalBatchWindow = 3 * time.Second
 // command resumes the batches instead of paying for them again.
 func applyEvalBatch(client *harness.Client, runner *harness.Runner, scripts int, storeDir, suite string) error {
 	if client == nil || client.Provider == nil {
-		return errors.New("--batch needs a saige provider transport (--provider or the manifest subject provider)")
+		return errors.New("--batch needs an SDK provider transport (--provider or the manifest subject provider)")
 	}
 	bp := agent.BatchProviderFor(client.Provider, runner.Concurrency)
 	var store batch.Store = batch.NewMemoryStore()

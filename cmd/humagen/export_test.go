@@ -115,19 +115,19 @@ func TestExportMergesExistingConfig(t *testing.T) {
 	}{
 		{harnessClaude, ".mcp.json",
 			"{\n    \"mcpServers\": {\n        \"other\": {\"command\": \"other-mcp\"}\n    },\n    \"zeta\": true\n}\n",
-			[]string{"\n    \"mcpServers\": {\n        \"other\": {\n            \"command\": \"other-mcp\"\n        },\n        \"saige-helper\": {", "\"zeta\": true"}},
+			[]string{"\n    \"mcpServers\": {\n        \"other\": {\n            \"command\": \"other-mcp\"\n        },\n        \"humagen-helper\": {", "\"zeta\": true"}},
 		{harnessGemini, ".gemini/settings.json",
-			`{"theme": "dark", "mcpServers": {"saige-helper": {"command": "stale"}}}`,
+			`{"theme": "dark", "mcpServers": {"humagen-helper": {"command": "stale"}}}`,
 			[]string{`"theme": "dark"`, `"command": "humagen-mcp"`}},
 		{harnessOpencode, "opencode.json",
 			`{"$schema": "https://opencode.ai/config.json", "model": "anthropic/claude-haiku-5-5", "mcp": {"local": {"type": "local", "command": ["x"]}}}`,
-			[]string{`"model": "anthropic/claude-haiku-5-5"`, `"local": {`, `"saige-helper": {`}},
+			[]string{`"model": "anthropic/claude-haiku-5-5"`, `"local": {`, `"humagen-helper": {`}},
 		{harnessCursor, ".cursor/mcp.json",
 			`{"mcpServers": {"github": {"url": "https://example.test/mcp"}}}`,
-			[]string{`"github": {`, `"saige-helper": {`}},
+			[]string{`"github": {`, `"humagen-helper": {`}},
 		{harnessCodex, ".codex/config.toml",
-			"# my settings\nmodel = \"gpt-6-luna\"\n\n[mcp_servers.saige-helper]\ncommand = \"stale\"\n\n[mcp_servers.saige-helper.env]\nX = \"1\"\n\n[mcp_servers.other]\ncommand = \"other\" # keep\n",
-			[]string{"# my settings\nmodel = \"gpt-6-luna\"\n\n[mcp_servers.saige-helper]\ncommand = \"humagen-mcp\"", "env_vars = [", "\n\n[mcp_servers.other]\ncommand = \"other\" # keep\n"}},
+			"# my settings\nmodel = \"gpt-6-luna\"\n\n[mcp_servers.humagen-helper]\ncommand = \"stale\"\n\n[mcp_servers.humagen-helper.env]\nX = \"1\"\n\n[mcp_servers.other]\ncommand = \"other\" # keep\n",
+			[]string{"# my settings\nmodel = \"gpt-6-luna\"\n\n[mcp_servers.humagen-helper]\ncommand = \"humagen-mcp\"", "env_vars = [", "\n\n[mcp_servers.other]\ncommand = \"other\" # keep\n"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.harness, func(t *testing.T) {
@@ -144,7 +144,7 @@ func TestExportMergesExistingConfig(t *testing.T) {
 				}
 			}
 			if strings.Contains(string(raw), "stale") || strings.Contains(string(raw), "X = ") {
-				t.Fatalf("the old saige entry was kept:\n%s", raw)
+				t.Fatalf("the old humagen entry was kept:\n%s", raw)
 			}
 			// Merging again is a no-op.
 			if code, out := runCLI(t, exportArgs(tt.harness, project, agents)...); code != 0 || !strings.Contains(out, "unchanged        "+tt.path) {
@@ -168,7 +168,7 @@ func TestExportRefusals(t *testing.T) {
 			writeFile(t, filepath.Join(project, ".codex", "config.toml"), "mcp_servers.other.command = \"x\"\n")
 			return []string{harnessCodex}
 		}, "add the server by hand"},
-		{"skill saige did not write", func(t *testing.T, project string) []string {
+		{"skill humagen did not write", func(t *testing.T, project string) []string {
 			writeFile(t, filepath.Join(project, ".claude", "skills", "tidy", "SKILL.md"), "---\nname: tidy\ndescription: mine\n---\nmine\n")
 			return []string{harnessClaude}
 		}, "--force"},
@@ -193,14 +193,14 @@ func TestExportForceReplacesASkill(t *testing.T) {
 		t.Fatalf("export --force: %d %s", code, out)
 	}
 	raw, _ := os.ReadFile(skill)
-	if !strings.Contains(string(raw), "generated-by: saige export") {
+	if !strings.Contains(string(raw), "generated-by: humagen export") {
 		t.Fatalf("skill = %s", raw)
 	}
 }
 
 func TestExportRefusesAnUntrustedDefinition(t *testing.T) {
 	_, project := agentsSandbox(t)
-	writeFile(t, filepath.Join(project, ".saige", "agents", "helper.agent.md"), definitionFile("helper", "1.0.0", "", "help"))
+	writeFile(t, filepath.Join(project, ".humagen", "agents", "helper.agent.md"), definitionFile("helper", "1.0.0", "", "help"))
 	code, out := runCLI(t, "export", harnessClaude, "--agent", "helper", "--dir", project)
 	if code != exitInvalid || !strings.Contains(out, "untrusted") {
 		t.Fatalf("got %d %s", code, out)
@@ -210,7 +210,7 @@ func TestExportRefusesAnUntrustedDefinition(t *testing.T) {
 func TestExportDryRunWritesNothing(t *testing.T) {
 	project, agents := exportSandbox(t)
 	code, out := runCLI(t, exportArgs(harnessCodex, project, agents, "--dry-run")...)
-	if code != 0 || !strings.Contains(out, "would create     .codex/config.toml") || !strings.Contains(out, "+[mcp_servers.saige-helper]") {
+	if code != 0 || !strings.Contains(out, "would create     .codex/config.toml") || !strings.Contains(out, "+[mcp_servers.humagen-helper]") {
 		t.Fatalf("dry run: %d %s", code, out)
 	}
 	if got := snapshotFiles(t, project); got != "" {
@@ -226,7 +226,7 @@ func TestExportUserLevelPrintsTheDiff(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("export --user: %d %s", code, out)
 	}
-	for _, want := range []string{"update           .claude.json", "+    \"saige-helper\": {", "create           .claude/agents/helper.md"} {
+	for _, want := range []string{"update           .claude.json", "+    \"humagen-helper\": {", "create           .claude/agents/helper.md"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output lacks %q:\n%s", want, out)
 		}
@@ -267,9 +267,9 @@ func TestLaunch(t *testing.T) {
 		// files the launch writes to the project; nil writes none.
 		files []string
 	}{
-		{harnessClaude, []string{"--mcp-config", `"saige-helper":{"type":"stdio","command":"humagen-mcp"`, "--agents", `"helper":{`, "--plugin-dir", "-p", "hi"}, nil},
-		{harnessCodex, []string{"-c", `mcp_servers.saige-helper.command="humagen-mcp"`, `mcp_servers.saige-helper.args=["--agents-dir"`, "-p", "hi"}, []string{".agents/skills/tidy/SKILL.md"}},
-		{harnessOpencode, []string{`ENV={`, `"saige-helper":{"type":"local","command":["humagen-mcp","--agents-dir"`, `"helper":{`, `"prompt":"You are a careful helper.`}, []string{".agents/skills/tidy/SKILL.md"}},
+		{harnessClaude, []string{"--mcp-config", `"humagen-helper":{"type":"stdio","command":"humagen-mcp"`, "--agents", `"helper":{`, "--plugin-dir", "-p", "hi"}, nil},
+		{harnessCodex, []string{"-c", `mcp_servers.humagen-helper.command="humagen-mcp"`, `mcp_servers.humagen-helper.args=["--agents-dir"`, "-p", "hi"}, []string{".agents/skills/tidy/SKILL.md"}},
+		{harnessOpencode, []string{`ENV={`, `"humagen-helper":{"type":"local","command":["humagen-mcp","--agents-dir"`, `"helper":{`, `"prompt":"You are a careful helper.`}, []string{".agents/skills/tidy/SKILL.md"}},
 		{harnessGemini, []string{"-p", "hi"}, []string{".gemini/settings.json", ".agents/skills/tidy/SKILL.md"}},
 		{harnessCursor, []string{"-p", "hi"}, []string{".cursor/mcp.json", ".agents/skills/tidy/SKILL.md"}},
 	}

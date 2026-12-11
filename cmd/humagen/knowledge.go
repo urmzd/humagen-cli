@@ -47,7 +47,7 @@ func knowledgeOperation(name string, rag, kg *cobra.Command) *cobra.Command {
 		cmd.Flags().VisitAll(func(f *pflag.Flag) {
 			switch {
 			case f.Name == "db":
-				f.Usage = "Postgres DSN [$SAIGE_RAG_DB or $SAIGE_KG_DB, selected by --backend]"
+				f.Usage = "Postgres DSN [$HUMAGEN_RAG_DB or $HUMAGEN_KG_DB, selected by --backend]"
 			case rag.Flags().Lookup(f.Name) == nil:
 				f.Usage += " (KG only)"
 			case kg.Flags().Lookup(f.Name) == nil:

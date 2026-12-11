@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Install the latest humagen release.
+# Install the latest humagen release and its local server, humagenctl.
 #
-#   bash install.sh
+#   curl -fsSL https://github.com/urmzd/humagen-cli/releases/latest/download/install.sh | bash
 #
 # Environment:
 #   BIN          binary to install: humagen (default) or humagen-mcp
 #   INSTALL_DIR  destination directory (default: $HOME/.local/bin)
 #   DRY_RUN=1    print the asset that would be installed, then exit
+#   HUMAGEN_SERVER=0  skip the local server, humagenctl
 set -euo pipefail
 
 REPO="urmzd/humagen-cli"
@@ -115,6 +116,19 @@ cp "$TMPDIR_INSTALL/$ASSET_NAME" "$INSTALL_DIR/$BIN"
 chmod +x "$INSTALL_DIR/$BIN"
 
 echo "Installed $BIN ($TAG) to $INSTALL_DIR/$BIN"
+
+# humagen keeps sessions on a local Humagen server, humagenctl. Install it
+# with the installer the latest server release ships, which verifies its
+# download the same way.
+# Skip it with HUMAGEN_SERVER=0, for example to use only a hosted server.
+if [ "$BIN" = humagen ] && [ "${HUMAGEN_SERVER:-1}" != 0 ] && ! command -v humagenctl >/dev/null 2>&1; then
+  if command -v curl >/dev/null 2>&1; then
+    echo "Installing the Humagen server (humagenctl)..."
+    curl -fsSL https://github.com/urmzd/humagen/releases/latest/download/install.sh | HUMAGEN_INSTALL="$INSTALL_DIR" sh
+  else
+    echo "humagen installs the Humagen server on its first start."
+  fi
+fi
 
 # Check PATH
 case ":$PATH:" in

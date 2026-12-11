@@ -13,9 +13,9 @@ import (
 	"testing"
 
 	"github.com/urmzd/humagen-cli/internal/must"
+	"github.com/urmzd/humagen-cli/internal/tui"
 	agentsdk "github.com/urmzd/humagen-sdk/agent"
 	"github.com/urmzd/humagen-sdk/agent/agenttest"
-	"github.com/urmzd/humagen-sdk/agent/tui"
 	"github.com/urmzd/humagen-sdk/agent/types"
 )
 
@@ -147,9 +147,9 @@ func TestDefaultPresetIsSingleVendor(t *testing.T) {
 
 func TestCatalogFlagNamingProjectFileLoadsOnce(t *testing.T) {
 	_, project := catalogSandbox(t)
-	proj := writeFile(t, filepath.Join(project, ".saige", "catalog.json"), `{"version":1,"revision":"project"}`)
+	proj := writeFile(t, filepath.Join(project, ".humagen", "catalog.json"), `{"version":1,"revision":"project"}`)
 	// A path spelled differently but naming the same file.
-	alias := filepath.Join(project, "sub", "..", ".saige", "catalog.json")
+	alias := filepath.Join(project, "sub", "..", ".humagen", "catalog.json")
 	layers, err := discoverLayers([]string{alias}, os.Getenv)
 	if err != nil {
 		t.Fatal(err)

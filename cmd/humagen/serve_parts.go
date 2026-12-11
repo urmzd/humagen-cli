@@ -16,11 +16,11 @@ import (
 )
 
 // headerWireVersion names the wire version an event stream is written in.
-const headerWireVersion = "Saige-Wire-Version"
+const headerWireVersion = "Humagen-Wire-Version"
 
 // mediaTypeEvents is the media type a client can name in Accept, with a v
 // parameter, to pick the wire version.
-const mediaTypeEvents = "application/vnd.saige.events+json"
+const mediaTypeEvents = "application/vnd.humagen.events+json"
 
 // Error codes serve returns with a refused turn body, so a client can tell
 // the cases apart without parsing the message.

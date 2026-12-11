@@ -7,14 +7,14 @@ import (
 	"strings"
 
 	"github.com/urmzd/humagen-cli/cmd/internal/approvals"
-	saigemcp "github.com/urmzd/humagen-sdk/agent/mcp"
+	sdkmcp "github.com/urmzd/humagen-sdk/agent/mcp"
 	agenttypes "github.com/urmzd/humagen-sdk/agent/types"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // approvalMode decides what the bridge does with a tool that carries a
-// marker. Inside saige the agent loop enforces markers; over
+// marker. Inside the SDK the agent loop enforces markers; over
 // MCP there is no agent loop, so the bridge must.
 type approvalMode string
 
@@ -66,17 +66,17 @@ func newServer(version string) *mcp.Server {
 		&mcp.ServerOptions{SupportedProtocolVersions: handshakeProtocols()})
 }
 
-// bridge publishes saige tools on an MCP server.
+// bridge publishes SDK tools on an MCP server.
 type bridge struct {
 	approval approvalMode
 	// held, when set, holds an agent's approval the client cannot ask
-	// about (no elicitation) until a person decides it with saige
+	// about (no elicitation) until a person decides it with humagen
 	// approvals; nil refuses such calls.
 	held *heldApprovals
 }
 
 // approvalMarker returns the marker that gates tool, looking through nested
-// marker wrappers. Inside saige the agent loop pauses on every marker kind,
+// marker wrappers. Inside the SDK the agent loop pauses on every marker kind,
 // so the bridge treats every marker as needing a human decision: a kind it
 // does not enforce itself, such as audit or rate_limit, would otherwise run
 // with nothing applied. A human_approval or mutating marker is preferred
@@ -112,10 +112,10 @@ func annotationsFor(tool agenttypes.Tool) *mcp.ToolAnnotations {
 		t := true
 		return &mcp.ToolAnnotations{DestructiveHint: &t}
 	}
-	return saigemcp.AnnotationsForCapability(tool.Definition().Capability)
+	return sdkmcp.AnnotationsForCapability(tool.Definition().Capability)
 }
 
-// register bridges a saige Tool into an MCP server.
+// register bridges a SDK Tool into an MCP server.
 func (b bridge) register(server *mcp.Server, tool agenttypes.Tool) {
 	def := tool.Definition()
 
@@ -268,7 +268,7 @@ func errorResult(text string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}, IsError: true}
 }
 
-// parameterSchemaToJSON converts saige's ParameterSchema to a JSON Schema map
+// parameterSchemaToJSON converts the SDK's ParameterSchema to a JSON Schema map
 // suitable for MCP's InputSchema field.
 func parameterSchemaToJSON(ps agenttypes.ParameterSchema) map[string]any {
 	schema := map[string]any{

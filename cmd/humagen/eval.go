@@ -29,7 +29,7 @@ func resolveStoreSpec(m *harness.Manifest) string {
 func newEvalCmd(ctx context.Context) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "evals",
-		Short: "Run live eval corpora against an OpenAI-compatible API or a saige provider",
+		Short: "Run live eval corpora against an OpenAI-compatible API or an SDK provider",
 	}
 
 	cmd.AddCommand(
@@ -92,12 +92,12 @@ model are checked up front. --dry-run stops after these checks and prints the
 plan.
 
 The model endpoint is an OpenAI-compatible API unless --provider (or the
-manifest subject provider) selects a saige provider. For the OpenAI-compatible
-endpoint the key is --api-key, the manifest's api_key_env, $SAIGE_EVAL_API_KEY,
+manifest subject provider) selects an SDK provider. For the OpenAI-compatible
+endpoint the key is --api-key, the manifest's api_key_env, $HUMAGEN_EVAL_API_KEY,
 or the variable that belongs to the endpoint's host (for example
 $OPENAI_API_KEY for api.openai.com and $GROQ_API_KEY for api.groq.com). A key
 is never sent to a host it does not belong to. api_key_env may name only the
-host's own variable or a $SAIGE_EVAL_* variable. A base_url from the manifest
+host's own variable or a $HUMAGEN_EVAL_* variable. A base_url from the manifest
 receives only --api-key or the host's own variable unless --api-base confirms
 it.
 
@@ -128,9 +128,9 @@ with --resume), and with exit status 2 when the manifest or corpus is invalid.`,
 	fl.StringVar(&f.flowSpec, "flows", "base,stateless", "Comma-separated flows to run (base|stateless)")
 	fl.StringVar(&f.model, "model", "", "Model name (default "+harness.DefaultModel+" for the OpenAI-compatible endpoint, the provider default otherwise)")
 	fl.StringVar(&f.apiBase, "api-base", "",
-		"OpenAI-compatible API base URL [$SAIGE_EVAL_API_BASE, $OPENAI_BASE_URL, default "+harness.DefaultAPIBase+"]")
+		"OpenAI-compatible API base URL [$HUMAGEN_EVAL_API_BASE, $OPENAI_BASE_URL, default "+harness.DefaultAPIBase+"]")
 	fl.StringVar(&f.apiKey, "api-key", "",
-		"API key for the OpenAI-compatible endpoint [$SAIGE_EVAL_API_KEY, then the key variable of the endpoint's host]")
+		"API key for the OpenAI-compatible endpoint [$HUMAGEN_EVAL_API_KEY, then the key variable of the endpoint's host]")
 	fl.BoolVar(&f.force, "force", false, "Re-run experiments even when metrics.json exists")
 	fl.BoolVar(&f.continueOnError, "continue-on-error", true,
 		"Keep running remaining experiments after one fails; failures are written to <experiment>/error.json")
@@ -146,7 +146,7 @@ with --resume), and with exit status 2 when the manifest or corpus is invalid.`,
 	fl.BoolVar(&f.dryRun, "dry-run", false, "Validate, run the preflight checks, and print the plan without calling a model")
 	fl.BoolVar(&f.allowUnknownModel, "allow-unknown-model", false, "Run a model the catalog does not list")
 	fl.BoolVar(&f.batch, "batch", false,
-		"Send the model calls through the provider's batch API at the batch price (needs a saige provider); results can take hours")
+		"Send the model calls through the provider's batch API at the batch price (needs an SDK provider); results can take hours")
 	fl.StringVar(&f.batchStore, "batch-store", "",
 		"Directory for batch job records with --batch, so a re-run resumes submitted batches instead of submitting them again")
 	fl.Float64Var(&f.maxInconclusive, "max-inconclusive", 0,
@@ -300,7 +300,7 @@ func resolveEvalPlan(cmd *cobra.Command, f evalRunFlags) (evalPlan, error) {
 	return plan, nil
 }
 
-// loadEvalManifest loads --manifest, or ./saige.eval.json when neither it
+// loadEvalManifest loads --manifest, or ./humagen.eval.json when neither it
 // nor --experiments-dir is given. Without a manifest it returns an empty one
 // and false. Warnings are printed; errors fail the load.
 func loadEvalManifest(f evalRunFlags) (*harness.Manifest, bool, error) {
@@ -357,7 +357,7 @@ func applyEvalFlags(cmd *cobra.Command, f evalRunFlags, fromManifest bool, plan 
 		plan.continueOnError = f.continueOnError
 	}
 	// --provider is the root command's flag; eval reads it only when set,
-	// not from $SAIGE_PROVIDER, so a chat default does not redirect evals.
+	// not from $HUMAGEN_PROVIDER, so a chat default does not redirect evals.
 	if set("provider") {
 		plan.client.provider = *persistentFlagVars.provider
 	}

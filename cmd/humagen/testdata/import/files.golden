@@ -5,7 +5,7 @@ description: 'Cursor rule .cursorrules. Cursor applies it to every request: load
 metadata:
   cursor-always-apply: "true"
   cursor-rule: .cursorrules
-  generated-by: saige import
+  generated-by: humagen import
 ---
 
 Be concise.
@@ -20,7 +20,7 @@ Keep me.
 name: lint
 description: Run the linters.
 metadata:
-  generated-by: saige import
+  generated-by: humagen import
 ---
 
 Run golangci-lint.
@@ -30,7 +30,7 @@ name: review
 description: Review a diff for correctness.
 license: MIT
 metadata:
-  generated-by: saige import
+  generated-by: humagen import
   owner: platform
 allowed-tools: Read Grep
 ---
@@ -48,7 +48,7 @@ description: Component conventions. Cursor applies it to files matching web/**/*
 metadata:
   cursor-globs: web/**/*.tsx
   cursor-rule: .cursor/rules/web/components.mdc
-  generated-by: saige import
+  generated-by: humagen import
 ---
 
 Prefer function components.

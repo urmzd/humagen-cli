@@ -1,4 +1,4 @@
-// Package agenthost is the session layer the saige commands share when they
+// Package agenthost is the session layer the humagen commands share when they
 // host an agent for another program: humagen serve over HTTP, humagen acp over
 // the Agent Client Protocol, and humagen-mcp's agent tool. A session owns one
 // agent, usually bound from a pinned definition, its conversation, the run

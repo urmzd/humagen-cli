@@ -8,11 +8,10 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
-	"github.com/urmzd/humagen-sdk/agent/tui"
+	"github.com/urmzd/humagen-cli/internal/tui"
 )
 
 // version is set at build time via -ldflags "-X main.version=...".
@@ -62,28 +61,30 @@ func run(ctx context.Context, args []string, errW io.Writer) int {
 
 func newRootCmd(ctx context.Context) *cobra.Command {
 	rootCmd := &cobra.Command{
-		Use:     cliName,
-		Short:   "Open and configure a Humagen workspace",
+		Use:     cliName + " [prompt]",
+		Short:   "Work with a Humagen workspace's agents from the terminal",
+		Args:    cobra.ArbitraryArgs,
 		Version: version,
 		// Commands return errors instead of exiting so deferred cleanup runs;
 		// run prints them once.
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if names := workbenchOnlyFlags(cmd); len(names) > 0 {
-				return exitError{code: exitInvalid, err: fmt.Errorf("humagen opens the selected workspace and does not read %s; use humagen workbench %s", strings.Join(names, ", "), strings.Join(names, " "))}
-			}
-			return workspaceCommand(cmd, "open")
-		},
+		RunE:          openTerminal,
 	}
+	// A typo of a command is not a prompt: openTerminal suggests the command.
+	rootCmd.SuggestionsMinimumDistance = 2
 
-	rootCmd.Flags().Bool("no-browser", false, "Print the workspace URL instead of opening the browser")
+	rootCmd.Flags().BoolP("continue", "c", false, "Continue your latest session")
+	rootCmd.Flags().StringP("resume", "r", "", "Open the session with this ID")
+	rootCmd.Flags().String("agent", "", "Agent that answers a new session (default: the workspace's coordinator)")
+	rootCmd.Flags().Bool("web", false, "Open the workspace console in the browser")
+	rootCmd.PersistentFlags().String("context", "", "Use this context for this command instead of the selected one")
+	rootCmd.MarkFlagsMutuallyExclusive("continue", "resume")
 	addPersistentFlags(rootCmd)
 	addAgentPersistentFlags(rootCmd)
 	rootCmd.AddCommand(
 		newContextCmd(), newServerCmd(),
 		newConfigureCmd(),
-		&cobra.Command{Use: "workbench", Short: "Open the local harness workbench", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error { return runWorkbench(cmd.Root(), args) }},
 		newKnowledgeCmd(ctx),
 		newEvalCmd(ctx),
 		newServeCmd(ctx),

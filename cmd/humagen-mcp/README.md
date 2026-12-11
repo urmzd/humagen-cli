@@ -20,16 +20,16 @@ BIN=humagen-mcp bash install.sh
 
 ```bash
 # Expose research tools (web search + file ops + KG)
-humagen-mcp --tools research --searxng-url http://localhost:8888 --db "$SAIGE_DB"
+humagen-mcp --tools research --searxng-url http://localhost:8888 --db "$HUMAGEN_DB"
 
 # Expose only KG tools
-humagen-mcp --tools kg --db "$SAIGE_DB"
+humagen-mcp --tools kg --db "$HUMAGEN_DB"
 
 # Expose the eval scorers, and health checks of the servers in an MCP config file
-humagen-mcp --tools eval,mcp --mcp-config ~/.config/saige/mcp.json
+humagen-mcp --tools eval,mcp --mcp-config ~/.config/humagen-cli/mcp.json
 
 # Expose everything
-humagen-mcp --tools all --db "$SAIGE_DB" --searxng-url http://localhost:8888
+humagen-mcp --tools all --db "$HUMAGEN_DB" --searxng-url http://localhost:8888
 
 # Expose a humagen agent as one tool, and nothing else
 humagen-mcp --tools none --agent anthropic/claude-haiku-5-5 --agent-system "You are a careful researcher."
@@ -38,13 +38,13 @@ humagen-mcp --tools none --agent anthropic/claude-haiku-5-5 --agent-system "You 
 ### Streamable HTTP
 
 ```bash
-export SAIGE_MCP_TOKEN="$(openssl rand -hex 32)"
+export HUMAGEN_MCP_TOKEN="$(openssl rand -hex 32)"
 
 # Loopback only, plain HTTP
 humagen-mcp --transport http --tools research,eval --addr 127.0.0.1:8765
 
 # Any interface, with TLS and tokens from a file
-humagen-mcp --transport http --addr :8443 --tls-cert cert.pem --tls-key key.pem --token-file /etc/saige-mcp/tokens
+humagen-mcp --transport http --addr :8443 --tls-cert cert.pem --tls-key key.pem --token-file /etc/humagen-mcp/tokens
 
 # Behind a TLS-terminating proxy
 humagen-mcp --transport http --addr :8765 --allow-insecure-bind
@@ -52,7 +52,7 @@ humagen-mcp --transport http --addr :8765 --allow-insecure-bind
 
 The endpoint is `http://<addr>/mcp`; `--path` changes the path. Every request needs `Authorization: Bearer <token>`, and anything else gets 401.
 
-- **Tokens**: `$SAIGE_MCP_TOKEN` holds one or more tokens, comma-separated; `--token-env` names another variable. `--token-file` adds one token per line, skipping blank lines and `#` comments. Each token must be at least 16 characters, and the server does not start without one.
+- **Tokens**: `$HUMAGEN_MCP_TOKEN` holds one or more tokens, comma-separated; `--token-env` names another variable. `--token-file` adds one token per line, skipping blank lines and `#` comments. Each token must be at least 16 characters, and the server does not start without one.
 - **Rate limit**: each token has its own bucket of `--rate-burst` requests (default 20), refilled at `--rate-limit` requests per second (default 5). A request over the limit gets 429 with `Retry-After`.
 - **Bind**: plain HTTP is refused on any address other than loopback. Serve TLS with `--tls-cert` and `--tls-key`, or pass `--allow-insecure-bind` when a TLS-terminating proxy is in front.
 - **Sessions**: a session is bound to the token that opened it and closes after 30 minutes idle. A request body over 4 MiB is rejected, and the SDK's DNS rebinding and cross-origin protections stay on.
@@ -65,7 +65,7 @@ The server negotiates MCP protocol `2025-11-25` or older. Protocol `2026-07-28` 
 | Flag | Env | Description |
 |------|-----|-------------|
 | `--tools` | | Comma-separated tool packs: `research`, `kg`, `eval`, `mcp`, `all`, `none` (default: `all`) |
-| `--db` | `SAIGE_DB` | PostgreSQL DSN for KG tools |
+| `--db` | `HUMAGEN_DB` | PostgreSQL DSN for KG tools |
 | `--searxng-url` | `SEARXNG_URL` | SearXNG base URL for web search |
 | `--root` | | Root directory for file search/read (default: `.`) |
 | `--read-only` | | Omit mutating pack tools and reject or deny mutating tools in agent definitions |
@@ -74,19 +74,19 @@ The server negotiates MCP protocol `2025-11-25` or older. Protocol `2026-07-28` 
 | `--agent` | | Agent definition in `--agents-dir` (`NAME` or `NAME@RANGE`), or a catalog preset or `provider/model`, to expose as the agent tool |
 | `--agents-dir` | | Directory of agent definitions `--agent` may name |
 | `--agent-catalog` | | Catalog file for `--agent` (default: the embedded catalog) |
-| `--agent-tool` | | Name of the agent tool (default: `saige_agent`) |
+| `--agent-tool` | | Name of the agent tool (default: `humagen_agent`) |
 | `--agent-description` | | Description of the agent tool |
 | `--agent-system` | | System prompt of the agent |
 | `--agent-schema` | | JSON object schema file; the agent then returns a structured result |
 | `--agent-max-iter` | | Most model turns per agent call (default: 10) |
 | `--agent-timeout` | | Time limit of one agent call (default: `5m`) |
-| `--approvals-dir` | `SAIGE_APPROVALS_DIR` | Where held approvals wait for `humagen approvals` (default: `~/.local/state/saige/approvals`) |
+| `--approvals-dir` | `HUMAGEN_APPROVALS_DIR` | Where held approvals wait for `humagen approvals` (default: `~/.local/state/humagen-cli/approvals`) |
 | `--approval-timeout` | | How long a held approval waits for a decision before its run ends (default: `15m`) |
 | `--approval-wait` | | How long one resume call waits for a decision (default: `30s`) |
 | `--transport` | | `stdio` (default) or `http` |
 | `--addr` | | HTTP listen address (default: `127.0.0.1:8765`) |
 | `--path` | | HTTP endpoint path (default: `/mcp`) |
-| `--token-env` | | Variable holding the bearer tokens (default: `SAIGE_MCP_TOKEN`) |
+| `--token-env` | | Variable holding the bearer tokens (default: `HUMAGEN_MCP_TOKEN`) |
 | `--token-file` | | File of bearer tokens, one per line |
 | `--tls-cert`, `--tls-key` | | Serve HTTPS with this certificate and key |
 | `--allow-insecure-bind` | | Allow plain HTTP on a non-loopback address |
@@ -133,7 +133,7 @@ See [`tools/research`](../../tools/research/README.md) for the research tools.
 
 ## Agent tool
 
-`--agent` publishes a humagen agent as one MCP tool (`saige_agent` unless `--agent-tool` renames it). Its input is `{"task": "..."}`; each call runs a fresh agent on the task with the selected packs as its tools and returns the agent's final answer.
+`--agent` publishes a humagen agent as one MCP tool (`humagen_agent` unless `--agent-tool` renames it). Its input is `{"task": "..."}`; each call runs a fresh agent on the task with the selected packs as its tools and returns the agent's final answer.
 
 ```bash
 humagen-mcp --transport http --tools research --root ~/notes \
@@ -145,7 +145,7 @@ humagen-mcp --transport http --tools research --root ~/notes \
 With `--agents-dir`, `--agent` may name an [agent definition](../../docs/guides/agent-definitions.md). The tool is then named after the definition (unless `--agent-tool` is set) and described by it, the definition's harness tools work under `--root`, and its `registry` tools are the packs this server exposes. `--agent-system` cannot be combined with a definition, which carries its own prompt. Each call binds the definition afresh, so calls share no scratch workspace or budget.
 
 ```bash
-humagen-mcp --tools kg --db "$SAIGE_DB" --agents-dir ./agents --agent researcher@^1
+humagen-mcp --tools kg --db "$HUMAGEN_DB" --agents-dir ./agents --agent researcher@^1
 ```
 
 With `--agent-schema`, the agent answers with a JSON object matching the schema, and the tool returns it as structured content (and publishes the schema as its output schema):
@@ -176,7 +176,7 @@ claude mcp add humagen -- humagen-mcp --tools research --searxng-url http://loca
 Over HTTP:
 
 ```bash
-claude mcp add --transport http humagen http://127.0.0.1:8765/mcp --header "Authorization: Bearer $SAIGE_MCP_TOKEN"
+claude mcp add --transport http humagen http://127.0.0.1:8765/mcp --header "Authorization: Bearer $HUMAGEN_MCP_TOKEN"
 ```
 
 Or add to your project's `.mcp.json`:

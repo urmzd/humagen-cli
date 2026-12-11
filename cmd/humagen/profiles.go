@@ -13,11 +13,11 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/urmzd/humagen-cli/internal/tui"
 	"github.com/urmzd/humagen-sdk/agent"
 	"github.com/urmzd/humagen-sdk/agent/definition"
 	"github.com/urmzd/humagen-sdk/agent/definition/bind"
 	"github.com/urmzd/humagen-sdk/agent/mcp"
-	"github.com/urmzd/humagen-sdk/agent/tui"
 	"github.com/urmzd/humagen-sdk/agent/types"
 	"github.com/urmzd/humagen-sdk/tools"
 	"github.com/urmzd/humagen-sdk/tools/exec"
@@ -141,7 +141,7 @@ func bindCLIProfile(ctx context.Context, cmd *cobra.Command, p *definition.Profi
 func newProfileValidateCmd(ctx context.Context) *cobra.Command {
 	return &cobra.Command{
 		Use:   "validate FILE",
-		Short: "Check a <profile>.saige.yml file without starting a run",
+		Short: "Check a <profile>.humagen.yml file without starting a run",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, _, err := loadCLIProfile(args[0])
