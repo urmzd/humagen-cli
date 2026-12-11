@@ -27,8 +27,12 @@ type contextConfig struct {
 	Servers map[string]serverTarget `json:"servers"`
 }
 
-// contextDirectory is where contexts.json is kept: the CLI's home.
+// contextDirectory is where contexts.json is kept: $HUMAGEN_CLI_HOME, as in
+// earlier releases, else the CLI's home.
 func contextDirectory() (string, error) {
+	if dir := strings.TrimSpace(os.Getenv(envOldHome)); dir != "" {
+		return dir, nil
+	}
 	if dir := humagenHome(os.Getenv); dir != "" {
 		return dir, nil
 	}

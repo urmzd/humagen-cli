@@ -8,7 +8,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
+
+	"github.com/spf13/cobra"
 )
 
 // The CLI keeps its files in one directory, which it shares with the local
@@ -16,9 +20,8 @@ import (
 // ($XDG_CONFIG_HOME/humagen when that is an absolute path).
 const (
 	envHome = "HUMAGEN_HOME"
-	// envOldHome is the name earlier releases read for the contexts
-	// directory alone. It still names the whole directory when
-	// $HUMAGEN_HOME is unset.
+	// envOldHome is the variable earlier releases read for the contexts
+	// directory. It still moves contexts.json alone, and nothing else.
 	envOldHome = "HUMAGEN_CLI_HOME"
 	// settingsFile holds the defaults a person sets once for every command.
 	settingsFile = "settings.json"
@@ -28,9 +31,6 @@ const (
 // is no home directory to put it in.
 func humagenHome(getenv func(string) string) string {
 	if dir := strings.TrimSpace(getenv(envHome)); dir != "" {
-		return dir
-	}
-	if dir := strings.TrimSpace(getenv(envOldHome)); dir != "" {
 		return dir
 	}
 	base := configBase(getenv)
@@ -56,9 +56,8 @@ func configBase(getenv func(string) string) string {
 	return filepath.Join(home, ".config")
 }
 
-// settings are the defaults in settings.json. A flag wins over its
-// environment variable, and the variable wins over the file. Evals read
-// none of them: a run's manifest and flags say what it calls.
+// settings are the defaults in settings.json. applySettings sets each one
+// only when neither its flag nor its environment variable chose a value.
 type settings struct {
 	Provider      string `json:"provider,omitempty"`
 	Model         string `json:"model,omitempty"`
@@ -74,9 +73,10 @@ type settings struct {
 // userSettings is what run read from settings.json for this process.
 var userSettings settings
 
-// loadSettings reads settings.json in dir. A missing file is no settings. A
-// key the CLI does not know is an error, so a misspelt one is not ignored.
-func loadSettings(dir string) (settings, error) {
+// loadSettings reads settings.json in dir. It never stops a command: a file
+// that does not parse is ignored, and a key this release does not know is
+// skipped, each with a note, so `humagen update` still runs.
+func loadSettings(dir string) (settings, []string) {
 	var s settings
 	if dir == "" {
 		return s, nil
@@ -87,14 +87,80 @@ func loadSettings(dir string) (settings, error) {
 		return s, nil
 	}
 	if err != nil {
-		return s, err
+		return s, []string{fmt.Sprintf("ignoring %s: %v", path, err)}
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&s); err != nil {
-		return settings{}, fmt.Errorf("read %s: %w (fix or delete the file)", path, err)
+	if len(bytes.TrimSpace(data)) == 0 {
+		return s, nil
 	}
-	return s, nil
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(data, &keys); err != nil {
+		return s, []string{fmt.Sprintf("ignoring %s: %v (fix or delete the file)", path, err)}
+	}
+	if err := json.Unmarshal(data, &s); err != nil {
+		return settings{}, []string{fmt.Sprintf("ignoring %s: %v (fix or delete the file)", path, err)}
+	}
+	known := map[string]bool{}
+	t := reflect.TypeOf(s)
+	for i := range t.NumField() {
+		known[strings.Split(t.Field(i).Tag.Get("json"), ",")[0]] = true
+	}
+	var unknown []string
+	for k := range keys {
+		if !known[k] {
+			unknown = append(unknown, k)
+		}
+	}
+	sort.Strings(unknown)
+	var notes []string
+	for _, k := range unknown {
+		notes = append(notes, fmt.Sprintf("%s: unknown key %q is ignored", path, k))
+	}
+	return s, notes
+}
+
+// applySettings fills the root's flag values from s once the command line
+// is parsed. A model choice (preset, model, provider) is one decision, and
+// so is an embedder (embed_provider, embed_model): when a flag or a variable
+// chose any part of one, the file sets none of it, so a saved preset never
+// outranks a --model given now. It sets values without marking flags as
+// given, so a command that reads only given flags, such as evals run,
+// reads none of these.
+func applySettings(cmd *cobra.Command, s settings, getenv func(string) string) {
+	given := func(names ...string) bool {
+		for _, name := range names {
+			if f := cmd.Flags().Lookup(name); f != nil && f.Changed {
+				return true
+			}
+			if f := cmd.Root().PersistentFlags().Lookup(name); f != nil && f.Changed {
+				return true
+			}
+		}
+		return false
+	}
+	set := func(dst *string, v string) {
+		if v != "" {
+			*dst = v
+		}
+	}
+	v := persistentFlagVars
+	if !given("preset", "model", "provider") && getenv("HUMAGEN_PRESET") == "" && getenv("HUMAGEN_PROVIDER") == "" {
+		set(v.preset, s.Preset)
+		set(v.model, s.Model)
+		set(v.provider, s.Provider)
+	}
+	if !given("embed-provider", "embed-model") && getenv("HUMAGEN_EMBED_PROVIDER") == "" {
+		set(v.embedProvider, s.EmbedProvider)
+		set(v.embedModel, s.EmbedModel)
+	}
+	if !given("ollama-host") && getenv("OLLAMA_HOST") == "" {
+		set(v.ollamaHost, s.OllamaHost)
+	}
+	if !given("rag-db") && getenv("HUMAGEN_RAG_DB") == "" {
+		set(v.ragDB, s.RAGDB)
+	}
+	if !given("kg-db") && getenv("HUMAGEN_KG_DB") == "" {
+		set(v.kgDB, s.KGDB)
+	}
 }
 
 // legacyFile is a file an earlier release kept outside the shared home, and
@@ -104,13 +170,15 @@ type legacyFile struct{ from, to string }
 // legacyFiles lists them: contexts and sessions sat in the operating
 // system's config directory (~/Library/Application Support/humagen-cli on
 // macOS), the catalog and agent definitions in ~/.config/humagen-cli.
+// Contexts stay where $HUMAGEN_CLI_HOME keeps them.
 func legacyFiles(home string, getenv func(string) string, userConfigDir func() (string, error)) []legacyFile {
 	var out []legacyFile
 	if dir, err := userConfigDir(); err == nil {
 		old := filepath.Join(dir, "humagen-cli")
-		out = append(out,
-			legacyFile{filepath.Join(old, "contexts.json"), filepath.Join(home, "contexts.json")},
-			legacyFile{filepath.Join(old, "sessions"), filepath.Join(home, "sessions")})
+		if strings.TrimSpace(getenv(envOldHome)) == "" {
+			out = append(out, legacyFile{filepath.Join(old, "contexts.json"), filepath.Join(home, "contexts.json")})
+		}
+		out = append(out, legacyFile{filepath.Join(old, "sessions"), filepath.Join(home, "sessions")})
 	}
 	if base := configBase(getenv); base != "" {
 		old := filepath.Join(base, "humagen-cli")
@@ -123,10 +191,12 @@ func legacyFiles(home string, getenv func(string) string, userConfigDir func() (
 
 // moveLegacyFiles moves what an earlier release kept elsewhere into the
 // default home, each one only when the home has none of its own, and says
-// what it moved on notice. A home named by $HUMAGEN_HOME or
-// $HUMAGEN_CLI_HOME is the person's own choice, so nothing moves into it.
+// what it moved on notice. A home named by $HUMAGEN_HOME is the person's own
+// choice, so nothing moves into it. A file whose folder is a link, such as
+// one a dotfiles repository manages, is not moved out of the link's target:
+// the note asks the person to move it.
 func moveLegacyFiles(getenv func(string) string, userConfigDir func() (string, error), notice io.Writer) {
-	if strings.TrimSpace(getenv(envHome)) != "" || strings.TrimSpace(getenv(envOldHome)) != "" {
+	if strings.TrimSpace(getenv(envHome)) != "" {
 		return
 	}
 	home := humagenHome(getenv)
@@ -138,6 +208,10 @@ func moveLegacyFiles(getenv func(string) string, userConfigDir func() (string, e
 			continue
 		}
 		if _, err := os.Lstat(f.from); err != nil {
+			continue
+		}
+		if info, err := os.Lstat(filepath.Dir(f.from)); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			_, _ = fmt.Fprintf(notice, "note: %s is in a linked folder, so humagen does not move it; move it to %s\n", f.from, f.to)
 			continue
 		}
 		if err := os.MkdirAll(home, 0o700); err != nil {

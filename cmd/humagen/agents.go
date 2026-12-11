@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -392,7 +393,7 @@ func newAgentListCmd(ctx context.Context) *cobra.Command {
 				return writeJSONTo(w, out)
 			}
 			if len(defs) == 0 {
-				_, err := fmt.Fprintln(w, "no agent definitions found; add *.agent.md files to ~/.config/humagen/agents, .humagen/agents or --agents-dir")
+				_, err := fmt.Fprintf(w, "no agent definitions found; add *.agent.md files to %s, .humagen/agents or --agents-dir\n", cmp.Or(userAgentsDir(os.Getenv), "~/.config/humagen/agents"))
 				return err
 			}
 			tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)

@@ -33,7 +33,7 @@ A bare `humagen` works on the server, so it exits with status 2 when given a fla
 
 ## Settings
 
-`humagen` keeps its files in `~/.config/humagen`. The local server keeps its `humagen.yaml` in the same folder. When `XDG_CONFIG_HOME` is set, the folder is `$XDG_CONFIG_HOME/humagen`. Set `HUMAGEN_HOME` to use another folder.
+`humagen` keeps its files in `~/.config/humagen`. The local server keeps its `humagen.yaml` in the same folder. When `XDG_CONFIG_HOME` is an absolute path, the folder is `$XDG_CONFIG_HOME/humagen`. Set `HUMAGEN_HOME` to use another folder.
 
 | File | What it holds |
 | --- | --- |
@@ -65,9 +65,11 @@ A bare `humagen` works on the server, so it exits with status 2 when given a fla
 | `kg_db` | `--kg-db` | `HUMAGEN_KG_DB` |
 | `local_url` | | `HUMAGEN_LOCAL_URL` |
 
-A flag wins over its environment variable, and the variable wins over `settings.json`. An unknown key stops every command with an error, so a misspelt key cannot go unnoticed. `humagen eval` reads none of these keys: its manifest and its own flags choose the model. A database URL with a password is a secret, so keep `settings.json` readable only by you (`chmod 600`).
+A flag wins over its environment variable, and the variable wins over `settings.json`. `preset`, `model` and `provider` are one choice: when a flag or a variable sets any of them, the file sets none of them. `embed_provider` and `embed_model` work the same way. For example, `--model claude-sonnet-5-5` ignores a saved `preset`. Set either `preset` or `model` in the file, not both, because a preset wins over a model.
 
-Earlier releases kept these files in two other folders. On its first run, `humagen` moves them into `~/.config/humagen` and prints each move. Contexts and sessions come from the operating system's config folder (`~/Library/Application Support/humagen-cli` on macOS). The catalog and agent definitions come from `~/.config/humagen-cli`. A file that is already in `~/.config/humagen` stays, and its older copy is not touched. `HUMAGEN_CLI_HOME` is the older name of `HUMAGEN_HOME` and still works.
+Each command prints a warning for a key it does not know, and ignores that key. It ignores a file that is not valid JSON, with a warning. `humagen update` therefore still runs with a broken file. `humagen evals run` takes its provider and model only from its manifest and its own flags. Other commands use the file, including the judge of `humagen evals online`. A database URL with a password is a secret, so keep `settings.json` readable only by you (`chmod 600`).
+
+Earlier releases kept these files in two other folders. On its first run, `humagen` moves them into `~/.config/humagen` and prints each move. Contexts and sessions come from the operating system's config folder (`~/Library/Application Support/humagen-cli` on macOS). The catalog and agent definitions come from `~/.config/humagen-cli`. A file that is already in `~/.config/humagen` stays, and its older copy is not touched. A file in a linked folder, such as one a dotfiles repository manages, is not moved: `humagen` prints where to move it. `HUMAGEN_CLI_HOME` still sets the folder for `contexts.json` alone, as before. Set `HUMAGEN_HOME` to move every file.
 
 ## Terminal
 

@@ -44,10 +44,9 @@ func main() {
 // run executes the CLI with args and returns the process exit code. Errors
 // are printed once, to errW, unless the command already rendered them.
 func run(ctx context.Context, args []string, errW io.Writer) int {
-	s, err := loadSettings(humagenHome(os.Getenv))
-	if err != nil {
-		fmt.Fprintf(errW, "error: %v\n", err)
-		return 1
+	s, notes := loadSettings(humagenHome(os.Getenv))
+	for _, n := range notes {
+		fmt.Fprintf(errW, "warning: %s\n", n)
 	}
 	userSettings = s
 	rootCmd := newRootCmd(ctx)
@@ -77,6 +76,11 @@ func newRootCmd(ctx context.Context) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE:          openTerminal,
+		// settings.json fills only what the parsed command line and the
+		// environment left unset.
+		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
+			applySettings(cmd, userSettings, os.Getenv)
+		},
 	}
 	// A typo of a command is not a prompt: openTerminal suggests the command.
 	rootCmd.SuggestionsMinimumDistance = 2

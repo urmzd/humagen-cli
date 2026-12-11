@@ -20,8 +20,8 @@ func TestHumagenHome(t *testing.T) {
 		{"default", map[string]string{"HOME": home}, filepath.Join(home, ".config", "humagen")},
 		{"XDG_CONFIG_HOME", map[string]string{"HOME": home, "XDG_CONFIG_HOME": xdg}, filepath.Join(xdg, "humagen")},
 		{"a relative XDG_CONFIG_HOME is ignored", map[string]string{"HOME": home, "XDG_CONFIG_HOME": "rel"}, filepath.Join(home, ".config", "humagen")},
-		{"the older name", map[string]string{"HOME": home, envOldHome: "/old"}, "/old"},
-		{"HUMAGEN_HOME wins", map[string]string{"HOME": home, envOldHome: "/old", envHome: "/new"}, "/new"},
+		{"the older variable moves only contexts", map[string]string{"HOME": home, envOldHome: "/old"}, filepath.Join(home, ".config", "humagen")},
+		{"HUMAGEN_HOME", map[string]string{"HOME": home, envHome: "/new"}, "/new"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -32,75 +32,138 @@ func TestHumagenHome(t *testing.T) {
 	}
 }
 
-func TestLoadSettings(t *testing.T) {
-	dir := t.TempDir()
-	if s, err := loadSettings(dir); err != nil || s != (settings{}) {
-		t.Fatalf("no file: got %+v, %v", s, err)
-	}
-	path := filepath.Join(dir, settingsFile)
-	writeFile(t, path, `{"provider":"openai","model":"gpt-5","local_url":"http://127.0.0.1:9000"}`)
-	s, err := loadSettings(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.Provider != "openai" || s.Model != "gpt-5" || s.LocalURL != "http://127.0.0.1:9000" {
-		t.Fatalf("got %+v", s)
-	}
-	writeFile(t, path, `{"provider":"openai","modle":"gpt-5"}`)
-	if _, err := loadSettings(dir); err == nil || !strings.Contains(err.Error(), "modle") || !strings.Contains(err.Error(), "fix or delete") {
-		t.Fatalf("a misspelt key: got %v", err)
+func TestContextDirectoryKeepsTheOlderVariable(t *testing.T) {
+	old := t.TempDir()
+	t.Setenv(envOldHome, old)
+	if dir, err := contextDirectory(); err != nil || dir != old {
+		t.Fatalf("got %s, %v; want %s", dir, err, old)
 	}
 }
 
-func TestRunRefusesBrokenSettings(t *testing.T) {
+func TestLoadSettings(t *testing.T) {
+	dir := t.TempDir()
+	if s, notes := loadSettings(dir); notes != nil || s != (settings{}) {
+		t.Fatalf("no file: got %+v, %v", s, notes)
+	}
+	path := filepath.Join(dir, settingsFile)
+
+	writeFile(t, path, "  \n")
+	if s, notes := loadSettings(dir); notes != nil || s != (settings{}) {
+		t.Fatalf("an empty file: got %+v, %v", s, notes)
+	}
+
+	writeFile(t, path, `{"provider":"openai","model":"gpt-5","local_url":"http://127.0.0.1:9000"}`)
+	s, notes := loadSettings(dir)
+	if notes != nil || s.Provider != "openai" || s.Model != "gpt-5" || s.LocalURL != "http://127.0.0.1:9000" {
+		t.Fatalf("got %+v, %v", s, notes)
+	}
+
+	writeFile(t, path, `{"provider":"openai","modle":"gpt-5"}`)
+	s, notes = loadSettings(dir)
+	if s.Provider != "openai" || len(notes) != 1 || !strings.Contains(notes[0], `unknown key "modle"`) {
+		t.Fatalf("an unknown key is skipped with a note: got %+v, %v", s, notes)
+	}
+
+	writeFile(t, path, `{"provider":`)
+	s, notes = loadSettings(dir)
+	if s != (settings{}) || len(notes) != 1 || !strings.Contains(notes[0], "fix or delete the file") {
+		t.Fatalf("a broken file is ignored with a note: got %+v, %v", s, notes)
+	}
+
+	writeFile(t, path, `{"provider":5}`)
+	if s, notes = loadSettings(dir); s != (settings{}) || len(notes) != 1 {
+		t.Fatalf("a wrong type is ignored with a note: got %+v, %v", s, notes)
+	}
+}
+
+func TestBrokenSettingsDoNotStopACommand(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv(envHome, home)
 	writeFile(t, filepath.Join(home, settingsFile), `{"provider":`)
 	var errW bytes.Buffer
-	if code := run(context.Background(), []string{"version"}, &errW); code != 1 || !strings.Contains(errW.String(), settingsFile) {
+	if code := run(context.Background(), []string{"version"}, &errW); code != 0 || !strings.Contains(errW.String(), "warning: ignoring") {
 		t.Fatalf("got exit %d, %q", code, errW.String())
 	}
 }
 
-func TestSettingsAreFlagDefaults(t *testing.T) {
+// runWithSettings parses args on a fresh root with s as settings.json and
+// runs its pre-run hook, as Execute would.
+func runWithSettings(t *testing.T, s settings, args ...string) {
+	t.Helper()
 	saved := userSettings
 	t.Cleanup(func() { userSettings = saved })
-	userSettings = settings{Provider: "openai", Model: "gpt-5", OllamaHost: "http://ollama:11434"}
-	t.Setenv("HUMAGEN_PROVIDER", "")
-	t.Setenv("OLLAMA_HOST", "")
-
+	userSettings = s
 	root := newRootCmd(context.Background())
-	if *persistentFlagVars.provider != "openai" || *persistentFlagVars.model != "gpt-5" || *persistentFlagVars.ollamaHost != "http://ollama:11434" {
-		t.Fatalf("settings: got provider %q, model %q, ollama %q", *persistentFlagVars.provider, *persistentFlagVars.model, *persistentFlagVars.ollamaHost)
+	cmd, rest, err := root.Find(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.ParseFlags(rest); err != nil {
+		t.Fatal(err)
+	}
+	root.PersistentPreRun(cmd, nil)
+}
+
+func TestSettingsFillWhatNothingElseChose(t *testing.T) {
+	for _, k := range []string{"HUMAGEN_PROVIDER", "HUMAGEN_PRESET", "HUMAGEN_EMBED_PROVIDER", "OLLAMA_HOST", "HUMAGEN_RAG_DB", "HUMAGEN_KG_DB"} {
+		t.Setenv(k, "")
+	}
+	v := persistentFlagVars
+
+	runWithSettings(t, settings{Provider: "openai", Model: "gpt-5", OllamaHost: "http://ollama:11434", RAGDB: "postgres://rag"}, "agent", "run")
+	if *v.provider != "openai" || *v.model != "gpt-5" || *v.ollamaHost != "http://ollama:11434" || *v.ragDB != "postgres://rag" {
+		t.Fatalf("settings alone: got provider %q, model %q, ollama %q, rag %q", *v.provider, *v.model, *v.ollamaHost, *v.ragDB)
+	}
+
+	runWithSettings(t, settings{Preset: "ollama"}, "agent", "run", "--model", "claude-sonnet-5-5")
+	if *v.preset != "" || *v.model != "claude-sonnet-5-5" {
+		t.Fatalf("a saved preset outranked --model: preset %q, model %q", *v.preset, *v.model)
+	}
+
+	runWithSettings(t, settings{Provider: "anthropic", Model: "claude-sonnet-5-5"}, "agent", "run", "--provider", "ollama")
+	if *v.provider != "ollama" || *v.model != "" {
+		t.Fatalf("a saved model went with --provider ollama: provider %q, model %q", *v.provider, *v.model)
+	}
+
+	runWithSettings(t, settings{Provider: "ollama"}, "agent", "run", "--model", "claude-sonnet-5-5")
+	if *v.provider != "" {
+		t.Fatalf("a saved provider went with --model: provider %q", *v.provider)
 	}
 
 	t.Setenv("HUMAGEN_PROVIDER", "google")
-	root = newRootCmd(context.Background())
-	if *persistentFlagVars.provider != "google" {
-		t.Fatalf("the variable wins over the file: got %q", *persistentFlagVars.provider)
+	runWithSettings(t, settings{Provider: "openai", Model: "gpt-5"}, "agent", "run")
+	if *v.provider != "google" || *v.model != "" {
+		t.Fatalf("the variable did not win over the file: provider %q, model %q", *v.provider, *v.model)
+	}
+	t.Setenv("HUMAGEN_PROVIDER", "")
+
+	runWithSettings(t, settings{EmbedProvider: "openai", EmbedModel: "text-embedding-3-small"}, "agent", "run", "--embed-provider", "ollama")
+	if *v.embedProvider != "ollama" || *v.embedModel != "" {
+		t.Fatalf("a saved embed model went with --embed-provider: %q, %q", *v.embedProvider, *v.embedModel)
 	}
 
-	if err := root.PersistentFlags().Parse([]string{"--provider", "anthropic"}); err != nil {
-		t.Fatal(err)
-	}
-	if *persistentFlagVars.provider != "anthropic" {
-		t.Fatalf("the flag wins over the variable: got %q", *persistentFlagVars.provider)
+	runWithSettings(t, settings{OllamaHost: "http://saved:11434"}, "agent", "run", "--ollama-host", "http://flag:11434")
+	if *v.ollamaHost != "http://flag:11434" {
+		t.Fatalf("the flag did not win: %q", *v.ollamaHost)
 	}
 }
 
-func TestEvalIgnoresTheSettingsModel(t *testing.T) {
+func TestEvalsRunIgnoresSettings(t *testing.T) {
+	t.Setenv("HUMAGEN_PROVIDER", "")
+	t.Setenv("HUMAGEN_PRESET", "")
 	saved := userSettings
 	t.Cleanup(func() { userSettings = saved })
-	userSettings = settings{Model: "settings-model"}
+	userSettings = settings{Provider: "ollama", Model: "settings-model"}
 	root := newRootCmd(context.Background())
 	eval, _, err := root.Find([]string{"eval", "run"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var plan evalPlan
+	root.PersistentPreRun(eval, nil)
+	plan := evalPlan{}
 	applyEvalFlags(eval, evalRunFlags{}, true, &plan)
-	if plan.client.model != "" {
-		t.Fatalf("a manifest with no model took %q from settings.json", plan.client.model)
+	if plan.client.model != "" || plan.client.provider != "" {
+		t.Fatalf("a manifest with no model or provider took %q/%q from settings.json", plan.client.provider, plan.client.model)
 	}
 }
 
@@ -165,5 +228,41 @@ func TestMoveLegacyFilesLeavesAChosenHomeAlone(t *testing.T) {
 	moveLegacyFiles(envMap(map[string]string{"HOME": home, envHome: chosen}), func() (string, error) { return osConfig, nil }, &notice)
 	if _, err := os.Stat(old); err != nil || notice.Len() != 0 {
 		t.Fatalf("moved into a chosen home: %v %s", err, notice.String())
+	}
+}
+
+func TestMoveLegacyFilesWithTheOlderVariable(t *testing.T) {
+	home := t.TempDir()
+	osConfig := filepath.Join(home, "Library", "Application Support")
+	contexts := writeFile(t, filepath.Join(osConfig, "humagen-cli", "contexts.json"), `{}`)
+	writeFile(t, filepath.Join(home, ".config", "humagen-cli", "agents", "a.agent.md"), "a")
+	env := map[string]string{"HOME": home, envOldHome: t.TempDir()}
+	var notice bytes.Buffer
+	moveLegacyFiles(envMap(env), func() (string, error) { return osConfig, nil }, &notice)
+	if _, err := os.Stat(contexts); err != nil {
+		t.Fatalf("contexts moved although HUMAGEN_CLI_HOME names their folder: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".config", "humagen", "agents", "a.agent.md")); err != nil {
+		t.Fatalf("agents were not moved: %v\n%s", err, notice.String())
+	}
+}
+
+func TestMoveLegacyFilesLeavesALinkedFolder(t *testing.T) {
+	home := t.TempDir()
+	target := t.TempDir()
+	agent := writeFile(t, filepath.Join(target, "agents", "a.agent.md"), "a")
+	if err := os.MkdirAll(filepath.Join(home, ".config"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(home, ".config", "humagen-cli")); err != nil {
+		t.Fatal(err)
+	}
+	var notice bytes.Buffer
+	moveLegacyFiles(envMap(map[string]string{"HOME": home}), func() (string, error) { return filepath.Join(home, "none"), nil }, &notice)
+	if _, err := os.Stat(agent); err != nil {
+		t.Fatalf("an agent was moved out of the link's target: %v", err)
+	}
+	if !strings.Contains(notice.String(), "linked folder") {
+		t.Fatalf("no note: %q", notice.String())
 	}
 }

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -73,22 +72,21 @@ var persistentFlagVars = &commonFlags{
 }
 
 // addPersistentFlags registers provider and connection flags on the root
-// command's PersistentFlags. Each default is its environment variable, else
-// its key in settings.json (userSettings).
+// command's PersistentFlags. settings.json fills what neither a flag nor a
+// variable chose once the command line is parsed (applySettings).
 func addPersistentFlags(cmd *cobra.Command) {
 	pf := cmd.PersistentFlags()
-	s := userSettings
-	pf.StringVar(persistentFlagVars.provider, "provider", envOr("HUMAGEN_PROVIDER", s.Provider), "LLM provider (anthropic|openai|google|vertex|ollama)")
-	pf.StringVar(persistentFlagVars.model, "model", s.Model, "Model name; builds a one-entry chain from the catalog's model defaults")
-	pf.StringVar(persistentFlagVars.preset, "preset", envOr("HUMAGEN_PRESET", s.Preset), "Catalog preset to run (see humagen catalog show)")
+	pf.StringVar(persistentFlagVars.provider, "provider", envOr("HUMAGEN_PROVIDER", ""), "LLM provider (anthropic|openai|google|vertex|ollama)")
+	pf.StringVar(persistentFlagVars.model, "model", "", "Model name; builds a one-entry chain from the catalog's model defaults")
+	pf.StringVar(persistentFlagVars.preset, "preset", envOr("HUMAGEN_PRESET", ""), "Catalog preset to run (see humagen catalog show)")
 	pf.StringArrayVar(persistentFlagVars.catalogs, "catalog", nil, "Catalog layer: a path, file:// or https:// URL (repeatable; also $HUMAGEN_CATALOG)")
 	pf.StringVar(persistentFlagVars.system, "system", "You are a helpful assistant.", "System prompt")
-	pf.StringVar(persistentFlagVars.ollamaHost, "ollama-host", envOr("OLLAMA_HOST", cmp.Or(s.OllamaHost, "http://localhost:11434")), "Ollama host URL")
+	pf.StringVar(persistentFlagVars.ollamaHost, "ollama-host", envOr("OLLAMA_HOST", "http://localhost:11434"), "Ollama host URL")
 	pf.StringVar(persistentFlagVars.baseURL, "base-url", "", "API base URL for the selected provider's entries, such as an OpenAI-compatible server")
-	pf.StringVar(persistentFlagVars.embedProvider, "embed-provider", envOr("HUMAGEN_EMBED_PROVIDER", s.EmbedProvider), "Embedding provider (openai|google|ollama); defaults to the LLM provider")
-	pf.StringVar(persistentFlagVars.embedModel, "embed-model", s.EmbedModel, "Embedding model name (embed-provider-specific default)")
-	pf.StringVar(persistentFlagVars.ragDB, "rag-db", envOr("HUMAGEN_RAG_DB", s.RAGDB), "Postgres DSN for RAG tools")
-	pf.StringVar(persistentFlagVars.kgDB, "kg-db", envOr("HUMAGEN_KG_DB", s.KGDB), "Postgres DSN for KG tools")
+	pf.StringVar(persistentFlagVars.embedProvider, "embed-provider", envOr("HUMAGEN_EMBED_PROVIDER", ""), "Embedding provider (openai|google|ollama); defaults to the LLM provider")
+	pf.StringVar(persistentFlagVars.embedModel, "embed-model", "", "Embedding model name (embed-provider-specific default)")
+	pf.StringVar(persistentFlagVars.ragDB, "rag-db", envOr("HUMAGEN_RAG_DB", ""), "Postgres DSN for RAG tools")
+	pf.StringVar(persistentFlagVars.kgDB, "kg-db", envOr("HUMAGEN_KG_DB", ""), "Postgres DSN for KG tools")
 	pf.StringVar(persistentFlagVars.format, "format", formatHuman, "Output format: json|human")
 }
 

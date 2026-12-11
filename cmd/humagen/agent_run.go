@@ -48,9 +48,9 @@ func openRunSession(o agentRunOptions) (string, func(), error) {
 	}
 	dir := o.sessionsDir
 	if dir == "" {
-		home, err := contextDirectory()
-		if err != nil {
-			return "", nil, err
+		home := humagenHome(os.Getenv)
+		if home == "" {
+			return "", nil, fmt.Errorf("no home directory for sessions; set $%s or pass --sessions-dir", envHome)
 		}
 		dir = filepath.Join(home, "sessions")
 	}
