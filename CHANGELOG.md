@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.3.0 -->
+## 0.3.0 (2026-12-11)
+
+### Features
+
+- keep the CLI's files in ~/.config/humagen and read defaults from settings.json (#16) ([280b5a7](https://github.com/urmzd/humagen-cli/commit/280b5a7666f4dcac2d7bbb7763dd651197654da7))
+
+[Full Changelog](https://github.com/urmzd/humagen-cli/compare/v0.2.0...v0.3.0)
+
+
 <!-- sr:release 0.2.0 -->
 ## 0.2.0 (2026-12-11)
 
