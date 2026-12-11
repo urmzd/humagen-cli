@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.3.2 -->
+## 0.3.2 (2026-12-11)
+
+### Bug Fixes
+
+- **cli**: preserve linked settings and explain migration with an explicit home (#18) ([ce7e358](https://github.com/urmzd/humagen-cli/commit/ce7e358db7c88f96d032e58ace3d1d36105dd7e5))
+
+[Full Changelog](https://github.com/urmzd/humagen-cli/compare/v0.3.1...v0.3.2)
+
+
 <!-- sr:release 0.3.0 -->
 ## 0.3.0 (2026-12-11)
 
