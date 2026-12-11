@@ -192,13 +192,10 @@ func legacyFiles(home string, getenv func(string) string, userConfigDir func() (
 // moveLegacyFiles moves what an earlier release kept elsewhere into the
 // default home, each one only when the home has none of its own, and says
 // what it moved on notice. A home named by $HUMAGEN_HOME is the person's own
-// choice, so nothing moves into it. A file whose folder is a link, such as
-// one a dotfiles repository manages, is not moved out of the link's target:
-// the note asks the person to move it.
+// choice, so nothing moves into it. Leave linked entries and entries in
+// linked folders in place. Moving a link can break a relative target.
 func moveLegacyFiles(getenv func(string) string, userConfigDir func() (string, error), notice io.Writer) {
-	if strings.TrimSpace(getenv(envHome)) != "" {
-		return
-	}
+	chosen := strings.TrimSpace(getenv(envHome)) != ""
 	home := humagenHome(getenv)
 	if home == "" {
 		return
@@ -207,7 +204,16 @@ func moveLegacyFiles(getenv func(string) string, userConfigDir func() (string, e
 		if _, err := os.Lstat(f.to); err == nil || !errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		if _, err := os.Lstat(f.from); err != nil {
+		info, err := os.Lstat(f.from)
+		if err != nil {
+			continue
+		}
+		if chosen {
+			_, _ = fmt.Fprintf(notice, "note: HUMAGEN_HOME is set. To use %s here, copy it or link it at %s.\n", f.from, f.to)
+			continue
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			_, _ = fmt.Fprintf(notice, "note: kept the link at %s. Create a link at %s to the same target.\n", f.from, f.to)
 			continue
 		}
 		if info, err := os.Lstat(filepath.Dir(f.from)); err == nil && info.Mode()&os.ModeSymlink != 0 {

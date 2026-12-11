@@ -69,7 +69,9 @@ A flag wins over its environment variable, and the variable wins over `settings.
 
 Each command prints a warning for a key it does not know, and ignores that key. It ignores a file that is not valid JSON, with a warning. `humagen update` therefore still runs with a broken file. `humagen evals run` takes its provider and model only from its manifest and its own flags. Other commands use the file, including the judge of `humagen evals online`. A database URL with a password is a secret, so keep `settings.json` readable only by you (`chmod 600`).
 
-Earlier releases kept these files in two other folders. On its first run, `humagen` moves them into `~/.config/humagen` and prints each move. Contexts and sessions come from the operating system's config folder (`~/Library/Application Support/humagen-cli` on macOS). The catalog and agent definitions come from `~/.config/humagen-cli`. A file that is already in `~/.config/humagen` stays, and its older copy is not touched. A file in a linked folder, such as one a dotfiles repository manages, is not moved: `humagen` prints where to move it. `HUMAGEN_CLI_HOME` still sets the folder for `contexts.json` alone, as before. Set `HUMAGEN_HOME` to move every file.
+Earlier releases kept these files in two other folders. On its first run, `humagen` moves them into `~/.config/humagen` and prints each move. Contexts and sessions come from the operating system's config folder (`~/Library/Application Support/humagen-cli` on macOS). The catalog and agent definitions come from `~/.config/humagen-cli`. A file that is already in `~/.config/humagen` stays, and its older copy is not touched. If a file or its containing folder is a symbolic link, `humagen` leaves it in place and prints the new path. When recreating a link there, use an absolute target or adjust the relative target for the new folder.
+
+Setting `HUMAGEN_HOME` selects a separate home and disables automatic migration. To reuse earlier files in that home, copy or link them at the paths printed by the CLI. If you also set `HUMAGEN_CLI_HOME`, it still takes precedence for `contexts.json` alone.
 
 ## Terminal
 

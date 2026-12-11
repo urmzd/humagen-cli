@@ -226,8 +226,24 @@ func TestMoveLegacyFilesLeavesAChosenHomeAlone(t *testing.T) {
 	chosen := t.TempDir()
 	var notice bytes.Buffer
 	moveLegacyFiles(envMap(map[string]string{"HOME": home, envHome: chosen}), func() (string, error) { return osConfig, nil }, &notice)
-	if _, err := os.Stat(old); err != nil || notice.Len() != 0 {
-		t.Fatalf("moved into a chosen home: %v %s", err, notice.String())
+	dest := filepath.Join(chosen, "contexts.json")
+	if _, err := os.Stat(old); err != nil {
+		t.Fatalf("lost old contexts: %v", err)
+	}
+	if _, err := os.Lstat(dest); !os.IsNotExist(err) {
+		t.Fatalf("unexpected destination in a chosen home: %v", err)
+	}
+	for _, want := range []string{old, dest, envHome} {
+		if !strings.Contains(notice.String(), want) {
+			t.Fatalf("missing %q in migration guidance %q", want, notice.String())
+		}
+	}
+
+	writeFile(t, dest, "existing")
+	notice.Reset()
+	moveLegacyFiles(envMap(map[string]string{"HOME": home, envHome: chosen}), func() (string, error) { return osConfig, nil }, &notice)
+	if data, _ := os.ReadFile(dest); string(data) != "existing" || notice.Len() != 0 {
+		t.Fatalf("existing contexts: %q, notice: %q", data, notice.String())
 	}
 }
 
@@ -264,5 +280,33 @@ func TestMoveLegacyFilesLeavesALinkedFolder(t *testing.T) {
 	}
 	if !strings.Contains(notice.String(), "linked folder") {
 		t.Fatalf("no note: %q", notice.String())
+	}
+}
+
+func TestMoveLegacyFilesPreservesRelativeLinks(t *testing.T) {
+	home := t.TempDir()
+	base := filepath.Join(home, ".config")
+	old := filepath.Join(base, "humagen-cli")
+	shared := filepath.Join(base, "humagen")
+	writeFile(t, filepath.Join(old, "saved.json"), "saved")
+	writeFile(t, filepath.Join(old, "my-agents", "a.agent.md"), "a")
+	for name, target := range map[string]string{"contexts.json": "saved.json", "agents": "my-agents"} {
+		if err := os.Symlink(target, filepath.Join(old, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var notice bytes.Buffer
+	moveLegacyFiles(envMap(map[string]string{"HOME": home}), func() (string, error) { return base, nil }, &notice)
+	for _, name := range []string{"contexts.json", "agents"} {
+		from, to := filepath.Join(old, name), filepath.Join(shared, name)
+		if _, err := os.Stat(from); err != nil {
+			t.Fatalf("lost link target at %s: %v", from, err)
+		}
+		if _, err := os.Lstat(to); !os.IsNotExist(err) {
+			t.Fatalf("unexpected link at %s: %v", to, err)
+		}
+		if !strings.Contains(notice.String(), from) || !strings.Contains(notice.String(), to) {
+			t.Fatalf("missing link guidance: %q", notice.String())
+		}
 	}
 }
