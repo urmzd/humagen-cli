@@ -17,9 +17,9 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"github.com/urmzd/humagen-cli/internal/tui"
 	"github.com/urmzd/humagen-sdk/agent"
 	"github.com/urmzd/humagen-sdk/agent/skills"
-	"github.com/urmzd/humagen-cli/internal/tui"
 	"github.com/urmzd/humagen-sdk/agent/types"
 )
 

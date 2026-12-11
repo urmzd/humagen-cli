@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	agentsdk "github.com/urmzd/humagen-sdk/agent"
 	"github.com/urmzd/humagen-cli/internal/tui"
+	agentsdk "github.com/urmzd/humagen-sdk/agent"
 	"github.com/urmzd/humagen-sdk/agent/types"
 )
 

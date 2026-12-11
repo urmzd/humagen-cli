@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/urmzd/humagen-sdk/agent/skills"
 	"github.com/urmzd/humagen-cli/internal/tui"
+	"github.com/urmzd/humagen-sdk/agent/skills"
 )
 
 func TestWorkbenchCommands(t *testing.T) {

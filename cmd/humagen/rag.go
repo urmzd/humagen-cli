@@ -11,8 +11,8 @@ import (
 	"sync"
 
 	"github.com/spf13/cobra"
-	"github.com/urmzd/humagen-sdk/agent/convert"
 	"github.com/urmzd/humagen-cli/internal/tui"
+	"github.com/urmzd/humagen-sdk/agent/convert"
 	agenttypes "github.com/urmzd/humagen-sdk/agent/types"
 	"github.com/urmzd/humagen-sdk/rag"
 	"github.com/urmzd/humagen-sdk/rag/extractor"

@@ -13,11 +13,11 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/urmzd/humagen-cli/internal/tui"
 	"github.com/urmzd/humagen-sdk/agent"
 	"github.com/urmzd/humagen-sdk/agent/definition"
 	"github.com/urmzd/humagen-sdk/agent/definition/bind"
 	"github.com/urmzd/humagen-sdk/agent/mcp"
-	"github.com/urmzd/humagen-cli/internal/tui"
 	"github.com/urmzd/humagen-sdk/agent/types"
 	"github.com/urmzd/humagen-sdk/tools"
 	"github.com/urmzd/humagen-sdk/tools/exec"

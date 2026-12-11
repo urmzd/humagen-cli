@@ -13,9 +13,9 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/urmzd/humagen-cli/internal/must"
 	agentsdk "github.com/urmzd/humagen-sdk/agent"
 	"github.com/urmzd/humagen-sdk/agent/types"
-	"github.com/urmzd/humagen-cli/internal/must"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")
