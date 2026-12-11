@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Install the latest humagen release and its local server, humagenctl.
+# Install the newest humagen release and its local server, humagenctl. A
+# release whose files are still uploading, or never were, is skipped.
 #
-#   curl -fsSL https://github.com/urmzd/humagen-cli/releases/latest/download/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/urmzd/humagen-cli/main/install.sh | bash
 #
 # Environment:
 #   BIN          binary to install: humagen (default) or humagen-mcp
@@ -67,23 +68,53 @@ fi
 # GitHub CLI authentication gives private repository members access to releases.
 if command -v gh >/dev/null 2>&1 && gh auth status --hostname github.com >/dev/null 2>&1; then
   downloader=gh
-  TAG="$(gh release view --repo "$REPO" --json tagName --jq .tagName)"
 else
   if ! command -v curl >/dev/null 2>&1; then
     echo "Error: Install the GitHub CLI or curl to download a release." >&2
     exit 1
   fi
   downloader=curl
-  RELEASE_JSON="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest")"
-  TAG="$(echo "$RELEASE_JSON" | grep '"tag_name"' | head -1 | sed 's/.*: *"//;s/".*//')"
 fi
 
-if [ -z "$TAG" ]; then
-  echo "Error: Could not determine latest release tag." >&2
+# newest_release REPO NAME... prints the tag of REPO's newest published
+# release that has every file NAME. A release is published before its files
+# are uploaded, and a cancelled release run leaves it without them, so the
+# newest release can be incomplete; it is skipped with a note. Drafts and
+# prereleases are skipped. It reads the 10 newest releases in one request,
+# without jq: each tag, its draft and prerelease flags, and the download URL
+# of each of its files, in the order the API lists them.
+newest_release() {
+  local repo="$1" json
+  shift
+  if [ "$downloader" = gh ]; then
+    json="$(gh api "repos/$repo/releases?per_page=10")" || return 1
+  else
+    json="$(curl -fsSL "https://api.github.com/repos/$repo/releases?per_page=10")" || return 1
+  fi
+  printf '%s' "$json" |
+    grep -oE '"(tag_name|draft|prerelease)": *("[^"]*"|true|false)|"browser_download_url": *"[^"]*"' |
+    awk -v names="$*" -v repo="$repo" '
+      function settle(   i, missing) {
+        if (tag == "" || found || hidden) return
+        missing = ""
+        for (i = 1; i <= n; i++) if (!(want[i] in have)) missing = missing " " want[i]
+        if (missing == "") { print tag; found = 1; return }
+        print "Release " tag " of " repo " does not have" missing " yet; skipping it." > "/dev/stderr"
+      }
+      BEGIN { n = split(names, want, " ") }
+      /^"tag_name"/ { settle(); split($0, f, "\""); tag = f[4]; hidden = 0; split("", have) }
+      /^"(draft|prerelease)"/ { if ($0 ~ /true$/) hidden = 1 }
+      /^"browser_download_url"/ { split($0, f, "\""); file = f[4]; sub(/.*\//, "", file); have[file] = 1 }
+      END { settle(); exit !found }
+    '
+}
+
+if ! TAG="$(newest_release "$REPO" "$ASSET_NAME" SHA256SUMS)"; then
+  echo "Error: none of the 10 newest releases of $REPO has $ASSET_NAME and SHA256SUMS." >&2
   exit 1
 fi
 
-echo "Latest release: $TAG"
+echo "Release: $TAG"
 
 # Download and verify
 TMPDIR_INSTALL="$(mktemp -d)"
@@ -122,13 +153,16 @@ chmod +x "$INSTALL_DIR/$BIN"
 echo "Installed $BIN ($TAG) to $INSTALL_DIR/$BIN"
 
 # humagen keeps sessions on a local Humagen server, humagenctl. Install it
-# with the installer the latest server release ships, which verifies its
-# download the same way.
+# with the installer of the newest server release that has this platform's
+# archive, pinned to that release, which verifies its download the same way.
 # Skip it with HUMAGEN_SERVER=0, for example to use only a hosted server.
 if [ "$BIN" = humagen ] && [ "${HUMAGEN_SERVER:-1}" != 0 ] && ! command -v humagenctl >/dev/null 2>&1; then
-  if command -v curl >/dev/null 2>&1; then
-    echo "Installing the Humagen server (humagenctl)..."
-    curl -fsSL https://github.com/urmzd/humagen/releases/latest/download/install.sh | HUMAGEN_INSTALL="$INSTALL_DIR" sh
+  SERVER_REPO="urmzd/humagen"
+  if command -v curl >/dev/null 2>&1 &&
+    SERVER_TAG="$(newest_release "$SERVER_REPO" install.sh "humagen_${GOOS}_${GOARCH}.tar.gz" SHA256SUMS)"; then
+    echo "Installing the Humagen server (humagenctl $SERVER_TAG)..."
+    curl -fsSL "https://github.com/$SERVER_REPO/releases/download/$SERVER_TAG/install.sh" |
+      HUMAGEN_INSTALL="$INSTALL_DIR" HUMAGEN_VERSION="$SERVER_TAG" sh
   else
     echo "humagen installs the Humagen server on its first start."
   fi

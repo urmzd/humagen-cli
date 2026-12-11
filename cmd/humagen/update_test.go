@@ -79,7 +79,7 @@ func releaseFixture(t *testing.T, tag string, asset []byte, assetName, sums stri
 		if withSums {
 			assets = append(assets, map[string]string{"name": checksumAsset, "browser_download_url": srv.URL + "/sums"})
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"tag_name": tag, "assets": assets})
+		_ = json.NewEncoder(w).Encode([]map[string]any{{"tag_name": tag, "assets": assets}})
 	})
 	mux.HandleFunc("/bin", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(asset) })
 	mux.HandleFunc("/sums", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(sums)) })

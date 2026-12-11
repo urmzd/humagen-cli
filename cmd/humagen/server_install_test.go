@@ -47,8 +47,12 @@ func serverRelease(t *testing.T, body, sum string) *httptest.Server {
 	mux := http.NewServeMux()
 	var srv *httptest.Server
 	mux.HandleFunc("/release", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, `{"tag_name":"v9.9.9","assets":[{"name":%q,"browser_download_url":%q},{"name":"SHA256SUMS","browser_download_url":%q}]}`,
-			name, srv.URL+"/archive", srv.URL+"/sums")
+		// The newest release is still uploading its files, and a draft is
+		// newer still: both are passed over for v9.9.9.
+		fmt.Fprintf(w, `[{"tag_name":"v10.0.1","draft":true,"assets":[{"name":%q,"browser_download_url":"x"},{"name":"SHA256SUMS","browser_download_url":"x"}]},`+
+			`{"tag_name":"v10.0.0","assets":[]},`+
+			`{"tag_name":"v9.9.9","assets":[{"name":%q,"browser_download_url":%q},{"name":"SHA256SUMS","browser_download_url":%q}]}]`,
+			name, name, srv.URL+"/archive", srv.URL+"/sums")
 	})
 	mux.HandleFunc("/archive", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(archive.Bytes()) })
 	mux.HandleFunc("/sums", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintf(w, "%s  %s\n", sum, name) })
@@ -60,13 +64,17 @@ func serverRelease(t *testing.T, body, sum string) *httptest.Server {
 func TestInstallServerWritesAVerifiedHumagenctl(t *testing.T) {
 	srv := serverRelease(t, "#!/bin/sh\necho server\n", "")
 	dir := t.TempDir()
-	u := &updater{client: srv.Client(), goos: "linux", goarch: "arm64", out: io.Discard}
+	var out bytes.Buffer
+	u := &updater{client: srv.Client(), goos: "linux", goarch: "arm64", out: &out}
 	tag, err := u.installServer(context.Background(), srv.URL+"/release", dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if tag != "v9.9.9" {
 		t.Fatalf("tag %q", tag)
+	}
+	if want := "note: release v10.0.0 does not have humagen_linux_arm64.tar.gz yet, so it is skipped\n"; out.String() != want {
+		t.Fatalf("notes %q, want %q (a draft is skipped without one)", out.String(), want)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, serverBinary))
 	if err != nil || !strings.Contains(string(raw), "echo server") {

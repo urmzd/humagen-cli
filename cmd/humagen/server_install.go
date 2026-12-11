@@ -14,9 +14,9 @@ import (
 	"strings"
 )
 
-// serverReleaseAPI is the GitHub endpoint for the latest Humagen server
-// release, which carries humagenctl.
-const serverReleaseAPI = "https://api.github.com/repos/urmzd/humagen/releases/latest"
+// serverReleaseAPI lists the Humagen server's newest releases, which carry
+// humagenctl, newest first.
+const serverReleaseAPI = "https://api.github.com/repos/urmzd/humagen/releases?per_page=" + releasesListed
 
 // serverBinary is the Humagen server's executable.
 const serverBinary = "humagenctl"
@@ -34,19 +34,13 @@ func (u *updater) installServer(ctx context.Context, apiURL, dir string) (string
 	if u.goos == goosWindows {
 		return "", errors.New("the Humagen server runs on macOS and Linux; connect to a hosted server with humagen context add")
 	}
-	var release releaseInfo
-	if err := u.getJSON(ctx, apiURL, &release); err != nil {
-		return "", fmt.Errorf("fetching the server release: %w", err)
-	}
 	name := serverArchive(u.goos, u.goarch)
+	release, err := u.newestRelease(ctx, apiURL, name)
+	if err != nil {
+		return "", fmt.Errorf("finding a server release: %w", err)
+	}
 	archiveURL := release.assetURL(name)
-	if archiveURL == "" {
-		return "", fmt.Errorf("the server release %s has no %s", release.TagName, name)
-	}
 	sumsURL := release.assetURL(checksumAsset)
-	if sumsURL == "" {
-		return "", fmt.Errorf("the server release %s has no %s; refusing to install an unverified server", release.TagName, checksumAsset)
-	}
 	want, err := u.expectedSum(ctx, sumsURL, name)
 	if err != nil {
 		return "", err
@@ -159,7 +153,7 @@ func ensureServerBinary(ctx context.Context, in io.Reader, out io.Writer, intera
 	}
 	dir := serverInstallDir()
 	if !interactive || dir == "" {
-		return fmt.Errorf("humagen starts a local Humagen server, and %s is not installed: run curl -fsSL https://github.com/urmzd/humagen/releases/latest/download/install.sh | sh, or connect to a hosted server with humagen context add", serverBinary)
+		return fmt.Errorf("humagen starts a local Humagen server, and %s is not installed: run curl -fsSL https://raw.githubusercontent.com/urmzd/humagen/main/install.sh | sh, or connect to a hosted server with humagen context add", serverBinary)
 	}
 	fmt.Fprintf(out, "Humagen keeps your sessions on a local server, %s, which is not installed.\nInstall it to %s? [Y/n] ", serverBinary, dir)
 	line, _ := bufio.NewReader(in).ReadString('\n')
@@ -184,9 +178,9 @@ func (u *updater) updateServer(ctx context.Context, apiURL string, checkOnly boo
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		path = resolved
 	}
-	var release releaseInfo
-	if err := u.getJSON(ctx, apiURL, &release); err != nil {
-		return fmt.Errorf("fetching the server release: %w", err)
+	release, err := u.newestRelease(ctx, apiURL, serverArchive(u.goos, u.goarch))
+	if err != nil {
+		return fmt.Errorf("finding a server release: %w", err)
 	}
 	current := installedServerVersion(ctx, path)
 	if current == release.TagName || "v"+current == release.TagName {

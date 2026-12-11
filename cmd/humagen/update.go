@@ -19,8 +19,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// releaseAPI is the GitHub endpoint for the latest Humagen CLI release.
-const releaseAPI = "https://api.github.com/repos/urmzd/humagen-cli/releases/latest"
+// releaseAPI lists the Humagen CLI's newest releases, newest first.
+const releaseAPI = "https://api.github.com/repos/urmzd/humagen-cli/releases?per_page=" + releasesListed
+
+// releasesListed is how many of the newest releases are looked through for
+// one that carries the files a platform needs.
+const releasesListed = "10"
 
 // checksumAsset is the release asset listing "<sha256>  <asset name>" lines.
 const checksumAsset = "SHA256SUMS"
@@ -83,8 +87,10 @@ type updater struct {
 }
 
 type releaseInfo struct {
-	TagName string `json:"tag_name"`
-	Assets  []struct {
+	TagName    string `json:"tag_name"`
+	Draft      bool   `json:"draft"`
+	Prerelease bool   `json:"prerelease"`
+	Assets     []struct {
 		Name               string `json:"name"`
 		BrowserDownloadURL string `json:"browser_download_url"`
 	} `json:"assets"`
@@ -99,14 +105,49 @@ func (r *releaseInfo) assetURL(name string) string {
 	return ""
 }
 
+// newestRelease is the newest published release at listURL (a GitHub
+// releases list, newest first) that carries asset and SHA256SUMS. A release
+// is published before its files are uploaded, and a cancelled release run
+// leaves it without them, so the newest one can be incomplete: it is
+// skipped with a note on u.out, and the newest complete release is used.
+func (u *updater) newestRelease(ctx context.Context, listURL, asset string) (releaseInfo, error) {
+	var releases []releaseInfo
+	if err := u.getJSON(ctx, listURL, &releases); err != nil {
+		return releaseInfo{}, err
+	}
+	unverified := ""
+	for _, r := range releases {
+		if r.Draft || r.Prerelease {
+			continue
+		}
+		hasAsset, hasSums := r.assetURL(asset) != "", r.assetURL(checksumAsset) != ""
+		if hasAsset && hasSums {
+			return r, nil
+		}
+		missing := asset
+		if hasAsset {
+			missing = checksumAsset
+			if unverified == "" {
+				unverified = r.TagName
+			}
+		}
+		fmt.Fprintf(u.out, "note: release %s does not have %s yet, so it is skipped\n", r.TagName, missing)
+	}
+	if unverified != "" {
+		return releaseInfo{}, fmt.Errorf("release %s has no %s; refusing to install an unverified binary", unverified, checksumAsset)
+	}
+	return releaseInfo{}, fmt.Errorf("no asset named %q in the newest %s releases", asset, releasesListed)
+}
+
 func (u *updater) run(ctx context.Context, current string, checkOnly bool) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 
-	var release releaseInfo
-	if err := u.getJSON(ctx, u.apiURL, &release); err != nil {
-		return fmt.Errorf("fetching release info: %w", err)
+	name := assetName(cliName, u.goos, u.goarch)
+	release, err := u.newestRelease(ctx, u.apiURL, name)
+	if err != nil {
+		return fmt.Errorf("finding a release: %w", err)
 	}
 
 	tag := release.TagName
@@ -119,15 +160,8 @@ func (u *updater) run(ctx context.Context, current string, checkOnly bool) error
 		return nil
 	}
 
-	name := assetName(cliName, u.goos, u.goarch)
 	binURL := release.assetURL(name)
-	if binURL == "" {
-		return fmt.Errorf("no asset named %q found in release %s", name, tag)
-	}
 	sumsURL := release.assetURL(checksumAsset)
-	if sumsURL == "" {
-		return fmt.Errorf("release %s has no %s; refusing to install an unverified binary", tag, checksumAsset)
-	}
 
 	want, err := u.expectedSum(ctx, sumsURL, name)
 	if err != nil {
