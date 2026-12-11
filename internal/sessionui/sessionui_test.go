@@ -390,3 +390,32 @@ func TestALocalSessionNamesItsDirectory(t *testing.T) {
 		t.Fatalf("the welcome does not name the directory:\n%s", out)
 	}
 }
+
+func TestQueuedPromptAndLateReplyStayWithOriginalContext(t *testing.T) {
+	first, second := newFakeServer(), newFakeServer()
+	m := testModel(first)
+	cmd := m.submit("original context")
+	m.Update(switchedMsg{backend: second})
+	m.Update(run(t, cmd))
+	if len(first.created) != 1 || len(second.created) != 0 || m.sessionID != "" || m.pending != 0 {
+		t.Fatalf("created on first %v, second %v; current session %q, pending %d", first.created, second.created, m.sessionID, m.pending)
+	}
+}
+
+func TestSecondPromptStaysInComposerUntilSessionOpens(t *testing.T) {
+	f := newFakeServer()
+	m := testModel(f)
+	first := m.submit("first")
+	m.input.SetValue("second")
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+	_, second := m.Update(enter)
+	if second != nil || m.input.Value() != "second" {
+		t.Fatal("the second prompt should stay in the composer while the session opens")
+	}
+	m.Update(run(t, first))
+	_, second = m.Update(enter)
+	m.Update(run(t, second))
+	if len(f.created) != 1 || len(f.sent) != 1 || f.sent[0] != "second" {
+		t.Fatalf("created %v, sent %v", f.created, f.sent)
+	}
+}

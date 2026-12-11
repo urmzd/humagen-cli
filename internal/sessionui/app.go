@@ -68,6 +68,12 @@ func Run(ctx context.Context, o Options) error {
 
 // Messages the model sends itself.
 type (
+	serverReply struct {
+		contextGen    int
+		sessionGen    int
+		sessionScoped bool
+		msg           tea.Msg
+	}
 	loadedMsg struct {
 		agents []Agent
 		hues   map[string]float64
@@ -76,6 +82,7 @@ type (
 	// openedMsg is a session the server returned: opened, created or posted
 	// to.
 	openedMsg struct {
+		created bool
 		session Session
 		notice  string
 		err     error
@@ -124,8 +131,10 @@ type model struct {
 	sessionID string
 	// gen counts opened sessions, so events of a stream that belongs to a
 	// session the terminal left are dropped.
-	gen    int
-	stream Stream
+	gen        int
+	contextGen int
+	creating   bool
+	stream     Stream
 
 	// nextAgent answers the next new session.
 	nextAgent string
@@ -189,9 +198,17 @@ func (m *model) Init() tea.Cmd {
 
 // ── commands to the server ──────────────────────────────────────────
 
-func (m *model) load() tea.Cmd {
+// Capture the destination before Bubble Tea schedules the command.
+func (m *model) serverCommand(sessionScoped bool, call func(Backend) tea.Msg) tea.Cmd {
+	backend, contextGen, sessionGen := m.o.Backend, m.contextGen, m.gen
 	return func() tea.Msg {
-		agents, err := m.o.Backend.Agents(m.ctx)
+		return serverReply{contextGen, sessionGen, sessionScoped, call(backend)}
+	}
+}
+
+func (m *model) load() tea.Cmd {
+	return m.serverCommand(false, func(backend Backend) tea.Msg {
+		agents, err := backend.Agents(m.ctx)
 		if err != nil {
 			return loadedMsg{err: err}
 		}
@@ -199,32 +216,32 @@ func (m *model) load() tea.Cmd {
 		for _, a := range agents {
 			names = append(names, a.Name)
 		}
-		hues, err := m.o.Backend.Hues(m.ctx, names...)
+		hues, err := backend.Hues(m.ctx, names...)
 		return loadedMsg{agents: agents, hues: hues, err: err}
-	}
+	})
 }
 
 func (m *model) open(id string) tea.Cmd {
 	m.pending++
-	return func() tea.Msg {
-		s, err := m.o.Backend.Open(m.ctx, id)
+	return m.serverCommand(true, func(backend Backend) tea.Msg {
+		s, err := backend.Open(m.ctx, id)
 		return openedMsg{session: s, err: err}
-	}
+	})
 }
 
 func (m *model) latest() tea.Cmd {
 	m.pending++
-	return func() tea.Msg {
-		list, err := m.o.Backend.Sessions(m.ctx, 1)
+	return m.serverCommand(true, func(backend Backend) tea.Msg {
+		list, err := backend.Sessions(m.ctx, 1)
 		if err != nil {
 			return openedMsg{err: err}
 		}
 		if len(list) == 0 {
 			return openedMsg{err: errors.New("there is no session to continue yet")}
 		}
-		s, err := m.o.Backend.Open(m.ctx, list[0].ID)
+		s, err := backend.Open(m.ctx, list[0].ID)
 		return openedMsg{session: s, err: err}
-	}
+	})
 }
 
 // submit sends what the person typed: to the open session, or as the first
@@ -234,26 +251,32 @@ func (m *model) submit(text string) tea.Cmd {
 	if text == "" {
 		return nil
 	}
+	if m.creating {
+		m.notice = "The session is opening. Press Enter again when it opens."
+		return nil
+	}
+	m.creating = m.sessionID == ""
 	m.pending++
 	id, agent, auto := m.sessionID, m.nextAgent, m.autoApproval
-	return func() tea.Msg {
+	return m.serverCommand(true, func(backend Backend) tea.Msg {
 		if id != "" {
-			s, err := m.o.Backend.Send(m.ctx, id, text, "")
+			s, err := backend.Send(m.ctx, id, text, "")
 			return openedMsg{session: s, err: err}
 		}
-		s, err := m.o.Backend.Create(m.ctx, text, agent)
+		s, err := backend.Create(m.ctx, text, agent)
 		if err == nil && auto {
-			if err = m.o.Backend.SetApproval(m.ctx, s.ID, true); err == nil {
+			if err = backend.SetApproval(m.ctx, s.ID, true); err == nil {
 				s.AutoApproval = true
 			}
 		}
-		return openedMsg{session: s, err: err}
-	}
+		return openedMsg{session: s, err: err, created: true}
+	})
 }
 
 func (m *model) watch(gen int, id, last string) tea.Cmd {
+	backend := m.o.Backend
 	return func() tea.Msg {
-		s, err := m.o.Backend.Watch(m.ctx, id, last)
+		s, err := backend.Watch(m.ctx, id, last)
 		return streamOpenedMsg{gen: gen, stream: s, err: err}
 	}
 }
@@ -270,12 +293,12 @@ func next(gen int, s Stream) tea.Cmd {
 
 func (m *model) answer(msg Message, q Question, a Answer) tea.Cmd {
 	m.pending++
-	return func() tea.Msg {
-		if err := m.o.Backend.Answer(m.ctx, msg.Run, q.ID, a); err != nil {
+	return m.serverCommand(true, func(backend Backend) tea.Msg {
+		if err := backend.Answer(m.ctx, msg.Run, q.ID, a); err != nil {
 			return doneMsg{err: err}
 		}
 		return doneMsg{reload: true}
-	}
+	})
 }
 
 func (m *model) stop() tea.Cmd {
@@ -284,12 +307,12 @@ func (m *model) stop() tea.Cmd {
 		return nil
 	}
 	m.pending++
-	return func() tea.Msg {
-		if err := m.o.Backend.Stop(m.ctx, id); err != nil {
+	return m.serverCommand(true, func(backend Backend) tea.Msg {
+		if err := backend.Stop(m.ctx, id); err != nil {
 			return doneMsg{err: err}
 		}
 		return doneMsg{notice: "Stopping the session's work.", reload: true}
-	}
+	})
 }
 
 func (m *model) toggleApproval() tea.Cmd {
@@ -300,12 +323,12 @@ func (m *model) toggleApproval() tea.Cmd {
 	}
 	id, auto := m.sessionID, !m.tr.session.AutoApproval
 	m.pending++
-	return func() tea.Msg {
-		if err := m.o.Backend.SetApproval(m.ctx, id, auto); err != nil {
+	return m.serverCommand(true, func(backend Backend) tea.Msg {
+		if err := backend.SetApproval(m.ctx, id, auto); err != nil {
 			return doneMsg{err: err}
 		}
 		return doneMsg{notice: approvalNotice(auto), reload: true}
-	}
+	})
 }
 
 func approvalNotice(auto bool) string {
@@ -323,21 +346,21 @@ func (m *model) handoff(agent string) tea.Cmd {
 	}
 	id := m.sessionID
 	m.pending++
-	return func() tea.Msg {
-		s, err := m.o.Backend.Handoff(m.ctx, id, agent)
+	return m.serverCommand(true, func(backend Backend) tea.Msg {
+		s, err := backend.Handoff(m.ctx, id, agent)
 		if err != nil {
 			return doneMsg{err: err}
 		}
 		return openedMsg{session: s, notice: "@" + agent + " answers this session now."}
-	}
+	})
 }
 
 func (m *model) listSessions() tea.Cmd {
 	m.pending++
-	return func() tea.Msg {
-		list, err := m.o.Backend.Sessions(m.ctx, 20)
+	return m.serverCommand(false, func(backend Backend) tea.Msg {
+		list, err := backend.Sessions(m.ctx, 20)
 		return sessionsMsg{list: list, err: err}
-	}
+	})
 }
 
 func (m *model) tick() tea.Cmd {
@@ -371,6 +394,16 @@ func (m *model) closeStream() {
 // ── update ──────────────────────────────────────────────────────────
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if reply, ok := msg.(serverReply); ok {
+		if reply.contextGen != m.contextGen {
+			return m, nil
+		}
+		if reply.sessionScoped && reply.sessionGen != m.gen {
+			m.pending = max(m.pending-1, 0)
+			return m, nil
+		}
+		msg = reply.msg
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.paint.width, m.paint.height = msg.Width, msg.Height
@@ -400,9 +433,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case openedMsg:
+		if msg.created {
+			m.creating = false
+		}
 		m.pending = max(m.pending-1, 0)
 		if msg.err != nil {
 			m.notice = msg.err.Error()
+			if msg.created && msg.session.ID != "" {
+				return m, m.show(msg.session)
+			}
 			return m, nil
 		}
 		if msg.notice != "" {
@@ -451,6 +490,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.tr.reset()
 		m.sessionID = ""
 		m.gen++
+		m.creating = false
+		m.contextGen++
+		m.pending = 0
 		m.o.Backend = msg.backend
 		m.agents = nil
 		m.paint.hues, m.paint.names = map[string]float64{}, map[string]string{}
@@ -516,6 +558,7 @@ func (m *model) show(s Session) tea.Cmd {
 		m.tr.reset()
 		m.sessionID = s.ID
 		m.gen++
+		m.creating = false
 		m.later = map[string]bool{}
 		m.opened, m.focus = map[string]bool{}, ""
 		cmds = append(cmds, m.watch(m.gen, s.ID, ""))
@@ -611,6 +654,9 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if docked && q.Kind == "reply" && strings.TrimSpace(text) != "" {
 			m.input.Reset()
 			return m, m.answer(qm, q, Answer{Action: "reply", Text: strings.TrimSpace(text)})
+		}
+		if m.creating && !strings.HasPrefix(strings.TrimSpace(text), "/") {
+			return m, m.submit(text)
 		}
 		m.input.Reset()
 		m.input.SetHeight(1)
@@ -746,6 +792,7 @@ func (m *model) run(line string) tea.Cmd {
 		m.tr.reset()
 		m.sessionID = ""
 		m.gen++
+		m.creating = false
 		m.nextAgent = m.o.Agent
 		return tea.Println(styleMuted.Render("── New session ──") + "\n")
 	case "/sessions":
