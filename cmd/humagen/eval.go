@@ -361,10 +361,12 @@ func applyEvalFlags(cmd *cobra.Command, f evalRunFlags, fromManifest bool, plan 
 	if set("provider") {
 		plan.client.provider = *persistentFlagVars.provider
 	}
+	// The root's --model is read only when it was given, so a default from
+	// settings.json does not redirect evals either.
 	switch {
 	case set("model"):
 		plan.client.model = f.model
-	case plan.client.model == "":
+	case plan.client.model == "" && cmd.Root().PersistentFlags().Changed("model"):
 		plan.client.model = *persistentFlagVars.model
 	}
 	if set("api-base") {

@@ -31,6 +31,44 @@ A context saved with `--token-env NAME` sends the token in `NAME`. When `NAME` i
 
 A bare `humagen` works on the server, so it exits with status 2 when given a flag that only local agent runs read, such as `--agents-dir`. Pass those flags to `humagen agent run` or `humagen profile run`.
 
+## Settings
+
+`humagen` keeps its files in `~/.config/humagen`. The local server keeps its `humagen.yaml` in the same folder. When `XDG_CONFIG_HOME` is set, the folder is `$XDG_CONFIG_HOME/humagen`. Set `HUMAGEN_HOME` to use another folder.
+
+| File | What it holds |
+| --- | --- |
+| `settings.json` | Your defaults for every command. You write it. |
+| `contexts.json` | Saved servers. `humagen context` writes it. |
+| `catalog.json` | Your layer of the model catalog. |
+| `agents/` | Your agent definitions. |
+| `sessions/` | Sessions saved by `humagen agent run --session`. |
+| `humagen.yaml` | The local server's configuration. Its setup questions write it. |
+
+```json
+{
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "embed_provider": "openai",
+  "local_url": "http://127.0.0.1:9000"
+}
+```
+
+| Key | Flag | Environment variable |
+| --- | --- | --- |
+| `provider` | `--provider` | `HUMAGEN_PROVIDER` |
+| `model` | `--model` | |
+| `preset` | `--preset` | `HUMAGEN_PRESET` |
+| `ollama_host` | `--ollama-host` | `OLLAMA_HOST` |
+| `embed_provider` | `--embed-provider` | `HUMAGEN_EMBED_PROVIDER` |
+| `embed_model` | `--embed-model` | |
+| `rag_db` | `--rag-db` | `HUMAGEN_RAG_DB` |
+| `kg_db` | `--kg-db` | `HUMAGEN_KG_DB` |
+| `local_url` | | `HUMAGEN_LOCAL_URL` |
+
+A flag wins over its environment variable, and the variable wins over `settings.json`. An unknown key stops every command with an error, so a misspelt key cannot go unnoticed. `humagen eval` reads none of these keys: its manifest and its own flags choose the model. A database URL with a password is a secret, so keep `settings.json` readable only by you (`chmod 600`).
+
+Earlier releases kept these files in two other folders. On its first run, `humagen` moves them into `~/.config/humagen` and prints each move. Contexts and sessions come from the operating system's config folder (`~/Library/Application Support/humagen-cli` on macOS). The catalog and agent definitions come from `~/.config/humagen-cli`. A file that is already in `~/.config/humagen` stays, and its older copy is not touched. `HUMAGEN_CLI_HOME` is the older name of `HUMAGEN_HOME` and still works.
+
 ## Terminal
 
 Run `humagen` in a terminal to open a session on the selected server. Without a terminal, or with `--web`, it opens or prints the workspace console instead.
@@ -83,7 +121,7 @@ humagen agent run repo-steward@^1 --session review --trace "Explain your first f
 humagen agent run - --rag-db "$HUMAGEN_RAG_DB" "What does the paper say about attention?"
 ```
 
-Without `--session`, conversation state is ephemeral. With `--session ID`, a missing session is created and an existing one is restored. IDs contain 1-128 letters, digits, hyphens or underscores and start with a letter or digit. Files live under the OS user config directory in `humagen/sessions`; `--sessions-dir` overrides it. Session files have mode 0600 and are replaced atomically. A lock prevents concurrent turns on the same session. After a process is killed, remove its `.json.lock` file only after confirming no process is still using that session.
+Without `--session`, conversation state is ephemeral. With `--session ID`, a missing session is created and an existing one is restored. IDs contain 1-128 letters, digits, hyphens or underscores and start with a letter or digit. Files live in `~/.config/humagen/sessions` (see [Settings](#settings)); `--sessions-dir` overrides it. Session files have mode 0600 and are replaced atomically. A lock prevents concurrent turns on the same session. After a process is killed, remove its `.json.lock` file only after confirming no process is still using that session.
 
 Definition sessions require the same resolved definition digest on subsequent turns, including its resolved sub-agents. Use a new ID after changing the definition. Ad hoc sessions can be continued with different model and tool flags. A failed turn saves any conversation state the SDK committed, so partial history is preserved.
 
@@ -260,7 +298,7 @@ Errors are printed once, as `error: <msg>`. `humagen evals compare` pairs the ca
 
 ## Presets and the Catalog
 
-Model capabilities and named presets come from the model catalog: the embedded default, then `~/.config/humagen-cli/catalog.json`, then `.humagen/catalog.json` in the project, then `HUMAGEN_CATALOG`, then each `--catalog` (a path, `file://` or `https://` URL).
+Model capabilities and named presets come from the model catalog: the embedded default, then `~/.config/humagen/catalog.json`, then `.humagen/catalog.json` in the project, then `HUMAGEN_CATALOG`, then each `--catalog` (a path, `file://` or `https://` URL).
 
 | Flag | Env | Effect |
 | --- | --- | --- |
@@ -292,7 +330,7 @@ humagen tree migrate "$DATABASE_URL" --write    # rewrite them
 
 ## Agent Definitions
 
-An agent definition is a Markdown file with YAML frontmatter: `*.agent.md`, or any `.md` file in a directory named `agents`. Directories are searched lowest precedence first: `~/.config/humagen-cli/agents`, the project's `.humagen/agents`, then each `--agents-dir`.
+An agent definition is a Markdown file with YAML frontmatter: `*.agent.md`, or any `.md` file in a directory named `agents`. Directories are searched lowest precedence first: `~/.config/humagen/agents`, the project's `.humagen/agents`, then each `--agents-dir`.
 
 ```bash
 humagen agent list                        # every definition, highest version first

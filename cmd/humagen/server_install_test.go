@@ -117,7 +117,7 @@ func TestEnsureServerBinaryRespectsNo(t *testing.T) {
 }
 
 func TestTheContextFlagSelectsAServerForOneCommand(t *testing.T) {
-	t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+	t.Setenv("HUMAGEN_HOME", t.TempDir())
 	if _, err := runRoot(t, "server", "status", "--context", "nope"); err == nil || !strings.Contains(err.Error(), `no context named "nope"`) {
 		t.Fatalf("err = %v", err)
 	}
