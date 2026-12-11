@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,7 +35,7 @@ var agentFlags = struct {
 
 func addAgentPersistentFlags(cmd *cobra.Command) {
 	pf := cmd.PersistentFlags()
-	pf.StringArrayVar(agentFlags.dirs, "agents-dir", nil, "Directory of agent definitions (repeatable; searched after ~/.config/humagen-cli/agents and .humagen/agents)")
+	pf.StringArrayVar(agentFlags.dirs, "agents-dir", nil, "Directory of agent definitions (repeatable; searched after ~/.config/humagen/agents and .humagen/agents)")
 	pf.StringVar(agentFlags.mcpConfig, "mcp-config", "", "MCP configuration file (mcpServers) whose servers agent definitions may name")
 }
 
@@ -85,18 +86,14 @@ func dirExists(p string) bool {
 	return err == nil && info.IsDir()
 }
 
-// userAgentsDir is $XDG_CONFIG_HOME/humagen-cli/agents, defaulting to
-// ~/.config/humagen-cli/agents.
+// userAgentsDir is agents in the CLI's home, ~/.config/humagen/agents by
+// default.
 func userAgentsDir(getenv func(string) string) string {
-	dir := getenv("XDG_CONFIG_HOME")
-	if dir == "" {
-		home := getenv("HOME")
-		if home == "" {
-			return ""
-		}
-		dir = filepath.Join(home, ".config")
+	home := humagenHome(getenv)
+	if home == "" {
+		return ""
 	}
-	return filepath.Join(dir, "humagen-cli", "agents")
+	return filepath.Join(home, "agents")
 }
 
 // projectAgentsDir walks up from the working directory to the first
@@ -349,7 +346,7 @@ func newAgentCmd(ctx context.Context) *cobra.Command {
 		Short: "Run agents and manage their definitions",
 		Long: "An agent definition is a Markdown file with YAML frontmatter: *.agent.md, or\n" +
 			"any .md file in a directory named agents. Directories are searched lowest\n" +
-			"precedence first: ~/.config/humagen-cli/agents, the project's .humagen/agents\n" +
+			"precedence first: ~/.config/humagen/agents, the project's .humagen/agents\n" +
 			"(untrusted unless " + envTrustProjectAgents + "=1), then each --agents-dir.\n" +
 			"Run one with humagen agent run NAME[@RANGE] \"question\".",
 	}
@@ -396,7 +393,7 @@ func newAgentListCmd(ctx context.Context) *cobra.Command {
 				return writeJSONTo(w, out)
 			}
 			if len(defs) == 0 {
-				_, err := fmt.Fprintln(w, "no agent definitions found; add *.agent.md files to ~/.config/humagen-cli/agents, .humagen/agents or --agents-dir")
+				_, err := fmt.Fprintf(w, "no agent definitions found; add *.agent.md files to %s, .humagen/agents or --agents-dir\n", cmp.Or(userAgentsDir(os.Getenv), "~/.config/humagen/agents"))
 				return err
 			}
 			tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)

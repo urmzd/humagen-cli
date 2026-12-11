@@ -35,6 +35,7 @@ func main() {
 	// SIGTERM is what container runtimes send on stop; cancelling the context
 	// lets in-flight work and deferred cleanup finish instead of being cut off.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	moveLegacyFiles(os.Getenv, os.UserConfigDir, os.Stderr)
 	code := run(ctx, os.Args[1:], os.Stderr)
 	stop()
 	os.Exit(code)
@@ -43,6 +44,11 @@ func main() {
 // run executes the CLI with args and returns the process exit code. Errors
 // are printed once, to errW, unless the command already rendered them.
 func run(ctx context.Context, args []string, errW io.Writer) int {
+	s, notes := loadSettings(humagenHome(os.Getenv))
+	for _, n := range notes {
+		fmt.Fprintf(errW, "warning: %s\n", n)
+	}
+	userSettings = s
 	rootCmd := newRootCmd(ctx)
 	rootCmd.SetArgs(args)
 	if err := rootCmd.ExecuteContext(ctx); err != nil {
@@ -70,6 +76,11 @@ func newRootCmd(ctx context.Context) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE:          openTerminal,
+		// settings.json fills only what the parsed command line and the
+		// environment left unset.
+		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
+			applySettings(cmd, userSettings, os.Getenv)
+		},
 	}
 	// A typo of a command is not a prompt: openTerminal suggests the command.
 	rootCmd.SuggestionsMinimumDistance = 2

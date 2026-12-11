@@ -26,7 +26,7 @@ func runRoot(t *testing.T, args ...string) (string, error) {
 }
 
 func TestWorkspaceCommandsRefuseWhatTheyDoNotRead(t *testing.T) {
-	t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+	t.Setenv("HUMAGEN_HOME", t.TempDir())
 	for _, args := range [][]string{{"server", "stopp"}, {"context", "us", "team"}} {
 		if out, err := runRoot(t, args...); err == nil || !strings.Contains(err.Error(), "unknown command") {
 			t.Errorf("%v: %v\n%s", args, err, out)
@@ -43,7 +43,7 @@ func TestWorkspaceCommandsRefuseWhatTheyDoNotRead(t *testing.T) {
 }
 
 func TestServerStopWithNothingStarted(t *testing.T) {
-	t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+	t.Setenv("HUMAGEN_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -60,7 +60,7 @@ func TestServerStopWithNothingStarted(t *testing.T) {
 }
 
 func TestAHostedContextBehindSignInOpensItsWorkspace(t *testing.T) {
-	t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+	t.Setenv("HUMAGEN_HOME", t.TempDir())
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/readyz", "/api/settings":
@@ -86,7 +86,7 @@ func TestAHostedContextBehindSignInOpensItsWorkspace(t *testing.T) {
 }
 
 func TestSuiteRunAcceptsGlobalFlags(t *testing.T) {
-	t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+	t.Setenv("HUMAGEN_HOME", t.TempDir())
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/readyz":
@@ -105,7 +105,7 @@ func TestSuiteRunAcceptsGlobalFlags(t *testing.T) {
 }
 
 func TestSuiteRunRefusesLocalFlags(t *testing.T) {
-	t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+	t.Setenv("HUMAGEN_HOME", t.TempDir())
 	var runs atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -173,7 +173,7 @@ func wantExit(t *testing.T, err error, code int) {
 }
 
 func TestSuiteRunRefusesRootFlags(t *testing.T) {
-	t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+	t.Setenv("HUMAGEN_HOME", t.TempDir())
 	srv, runs := suiteServer(t, nil, nil)
 	t.Setenv("HUMAGEN_LOCAL_URL", srv.URL)
 	out, err := runRoot(t, "evals", "run", "smoke", "--provider", "openai", "--agents-dir", "agents", "--rag-db", "postgres://db", "--system", "x", "--format", "json")
@@ -194,7 +194,7 @@ func TestSuiteRunRefusesRootFlags(t *testing.T) {
 }
 
 func TestSuiteRunPrintsAHumanSummary(t *testing.T) {
-	t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+	t.Setenv("HUMAGEN_HOME", t.TempDir())
 	srv, _ := suiteServer(t, nil, nil)
 	t.Setenv("HUMAGEN_LOCAL_URL", srv.URL)
 	for _, args := range [][]string{{"evals", "run", "smoke"}, {"evals", "run", "smoke", "--format", "human"}} {
@@ -211,7 +211,7 @@ func TestSuiteRunChecksTheServerState(t *testing.T) {
 		{"draining", "server is draining"},
 	} {
 		t.Run(tt.status, func(t *testing.T) {
-			t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+			t.Setenv("HUMAGEN_HOME", t.TempDir())
 			srv, runs := suiteServer(t, func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusServiceUnavailable)
 				_, _ = fmt.Fprintf(w, `{"status":%q,"checks":[]}`, tt.status)
@@ -230,7 +230,7 @@ func TestSuiteRunChecksTheServerState(t *testing.T) {
 		})
 	}
 	t.Run("sign-in without a token", func(t *testing.T) {
-		t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+		t.Setenv("HUMAGEN_HOME", t.TempDir())
 		srv, runs := suiteServer(t, func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "https://idp.example/login", http.StatusFound)
 		}, nil)
@@ -249,7 +249,7 @@ func TestSuiteRunChecksTheServerState(t *testing.T) {
 }
 
 func TestAnUnsetTokenVariableIsNamed(t *testing.T) {
-	t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+	t.Setenv("HUMAGEN_HOME", t.TempDir())
 	srv, _ := suiteServer(t, nil, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	})
@@ -277,7 +277,7 @@ func TestAnUnsetTokenVariableIsNamed(t *testing.T) {
 }
 
 func TestServerStatusExplainsAServerThatIsNotRunning(t *testing.T) {
-	t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+	t.Setenv("HUMAGEN_HOME", t.TempDir())
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -300,7 +300,7 @@ func TestServerStatusExplainsAServerThatIsNotRunning(t *testing.T) {
 }
 
 func TestALocalPortTakenByAnotherServiceIsNamed(t *testing.T) {
-	t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+	t.Setenv("HUMAGEN_HOME", t.TempDir())
 	other := httptest.NewServer(http.NotFoundHandler())
 	defer other.Close()
 	t.Setenv("HUMAGEN_LOCAL_URL", other.URL)

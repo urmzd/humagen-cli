@@ -239,8 +239,7 @@ func serverFor(cmd *cobra.Command, cfg contextConfig, name string, autoStart, qu
 }
 
 // localLogDirectory holds the log of the local server humagen starts: the
-// user cache directory, which on Windows is LocalAppData, not the roaming
-// AppData that holds the contexts.
+// user cache directory, which on Windows is LocalAppData.
 func localLogDirectory() (string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {

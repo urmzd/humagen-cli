@@ -19,6 +19,8 @@ func catalogSandbox(t *testing.T) (home, project string) {
 	home, project = t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv(envHome, "")
+	t.Setenv(envOldHome, "")
 	t.Setenv(envCatalog, "")
 	t.Setenv(envTrustProject, "")
 	if err := os.Mkdir(filepath.Join(project, ".git"), 0o755); err != nil {
@@ -56,7 +58,7 @@ func writeFile(t *testing.T, path, content string) string {
 
 func TestDiscoverLayers(t *testing.T) {
 	home, project := catalogSandbox(t)
-	user := writeFile(t, filepath.Join(home, ".config", "humagen-cli", "catalog.json"), `{"version":1,"revision":"user"}`)
+	user := writeFile(t, filepath.Join(home, ".config", "humagen", "catalog.json"), `{"version":1,"revision":"user"}`)
 	proj := writeFile(t, filepath.Join(project, ".humagen", "catalog.json"), `{"version":1,"revision":"project"}`)
 	extra := writeFile(t, filepath.Join(home, "extra.json"), `{"version":1,"revision":"flag"}`)
 	t.Setenv(envCatalog, writeFile(t, filepath.Join(home, "env.json"), `{"version":1,"revision":"env"}`))

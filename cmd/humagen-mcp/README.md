@@ -26,7 +26,7 @@ humagen-mcp --tools research --searxng-url http://localhost:8888 --db "$HUMAGEN_
 humagen-mcp --tools kg --db "$HUMAGEN_DB"
 
 # Expose the eval scorers, and health checks of the servers in an MCP config file
-humagen-mcp --tools eval,mcp --mcp-config ~/.config/humagen-cli/mcp.json
+humagen-mcp --tools eval,mcp --mcp-config ~/.config/humagen/mcp.json
 
 # Expose everything
 humagen-mcp --tools all --db "$HUMAGEN_DB" --searxng-url http://localhost:8888

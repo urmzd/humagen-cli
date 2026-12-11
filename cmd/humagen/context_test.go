@@ -15,7 +15,7 @@ import (
 
 func TestRemoteContextAndOfflineHelp(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HUMAGEN_CLI_HOME", home)
+	t.Setenv("HUMAGEN_HOME", home)
 	settingsCalls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/readyz" {
@@ -90,7 +90,7 @@ func fakeServerBinary(t *testing.T) string {
 
 func TestOnlyTheLocalContextStartsALocalServer(t *testing.T) {
 	calls := fakeServerBinary(t)
-	t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+	t.Setenv("HUMAGEN_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -136,7 +136,7 @@ func TestOnlyTheLocalContextStartsALocalServer(t *testing.T) {
 
 func TestContextUseRepairsAMissingActiveContext(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HUMAGEN_CLI_HOME", home)
+	t.Setenv("HUMAGEN_HOME", home)
 	if err := os.WriteFile(filepath.Join(home, "contexts.json"), []byte(`{"active":"gone","servers":{}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestContextUseRepairsAMissingActiveContext(t *testing.T) {
 }
 
 func TestContextAddRefusesLocalInAnyCase(t *testing.T) {
-	t.Setenv("HUMAGEN_CLI_HOME", t.TempDir())
+	t.Setenv("HUMAGEN_HOME", t.TempDir())
 	if _, err := runRoot(t, "context", "add", "Local", "http://127.0.0.1:9000"); err == nil {
 		t.Fatal("Local was accepted")
 	}
@@ -160,7 +160,7 @@ func TestContextAddRefusesLocalInAnyCase(t *testing.T) {
 
 func TestContextAddNotesTheRepairOfAMissingActiveContext(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HUMAGEN_CLI_HOME", home)
+	t.Setenv("HUMAGEN_HOME", home)
 	if err := os.WriteFile(filepath.Join(home, "contexts.json"), []byte(`{"active":"gone","servers":{}}`), 0600); err != nil {
 		t.Fatal(err)
 	}

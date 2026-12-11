@@ -71,7 +71,9 @@ var persistentFlagVars = &commonFlags{
 	format:        new(string),
 }
 
-// addPersistentFlags registers provider and connection flags on the root command's PersistentFlags.
+// addPersistentFlags registers provider and connection flags on the root
+// command's PersistentFlags. settings.json fills what neither a flag nor a
+// variable chose once the command line is parsed (applySettings).
 func addPersistentFlags(cmd *cobra.Command) {
 	pf := cmd.PersistentFlags()
 	pf.StringVar(persistentFlagVars.provider, "provider", envOr("HUMAGEN_PROVIDER", ""), "LLM provider (anthropic|openai|google|vertex|ollama)")

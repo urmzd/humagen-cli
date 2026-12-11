@@ -46,7 +46,7 @@ func examplesDir(*testing.T) string { return exampleAgents }
 
 func TestDiscoverAgentLayers(t *testing.T) {
 	home, project := agentsSandbox(t)
-	user := filepath.Join(home, ".config", "humagen-cli", "agents")
+	user := filepath.Join(home, ".config", "humagen", "agents")
 	proj := filepath.Join(project, ".humagen", "agents")
 	writeFile(t, filepath.Join(user, "a.agent.md"), definitionFile("a", "1.0.0", "", "a"))
 	writeFile(t, filepath.Join(proj, "b.md"), definitionFile("b", "1.0.0", "", "b"))

@@ -27,21 +27,26 @@ type contextConfig struct {
 	Servers map[string]serverTarget `json:"servers"`
 }
 
+// contextDirectory is where contexts.json is kept: $HUMAGEN_CLI_HOME, as in
+// earlier releases, else the CLI's home.
 func contextDirectory() (string, error) {
-	if dir := os.Getenv("HUMAGEN_CLI_HOME"); dir != "" {
+	if dir := strings.TrimSpace(os.Getenv(envOldHome)); dir != "" {
 		return dir, nil
 	}
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
+	if dir := humagenHome(os.Getenv); dir != "" {
+		return dir, nil
 	}
-	return filepath.Join(dir, "humagen-cli"), nil
+	return "", fmt.Errorf("no home directory for the CLI's files; set $%s", envHome)
 }
 
-// localAddress is the local context's server: HUMAGEN_LOCAL_URL, else port 8080 on loopback.
+// localAddress is the local context's server: HUMAGEN_LOCAL_URL, else
+// local_url in settings.json, else port 8080 on loopback.
 func localAddress() string {
 	if address := os.Getenv("HUMAGEN_LOCAL_URL"); address != "" {
 		return address
+	}
+	if userSettings.LocalURL != "" {
+		return userSettings.LocalURL
 	}
 	return "http://127.0.0.1:8080"
 }

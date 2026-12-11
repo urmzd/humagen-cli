@@ -48,11 +48,11 @@ func openRunSession(o agentRunOptions) (string, func(), error) {
 	}
 	dir := o.sessionsDir
 	if dir == "" {
-		config, err := os.UserConfigDir()
-		if err != nil {
-			return "", nil, err
+		home := humagenHome(os.Getenv)
+		if home == "" {
+			return "", nil, fmt.Errorf("no home directory for sessions; set $%s or pass --sessions-dir", envHome)
 		}
-		dir = filepath.Join(config, "humagen-cli", "sessions")
+		dir = filepath.Join(home, "sessions")
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", nil, err

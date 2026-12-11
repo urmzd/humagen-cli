@@ -155,18 +155,14 @@ func fileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-// userCatalogPath is $XDG_CONFIG_HOME/humagen-cli/catalog.json, defaulting to
-// ~/.config/humagen-cli/catalog.json.
+// userCatalogPath is catalog.json in the CLI's home,
+// ~/.config/humagen/catalog.json by default.
 func userCatalogPath(getenv func(string) string) string {
-	dir := getenv("XDG_CONFIG_HOME")
-	if dir == "" {
-		home := getenv("HOME")
-		if home == "" {
-			return ""
-		}
-		dir = filepath.Join(home, ".config")
+	home := humagenHome(getenv)
+	if home == "" {
+		return ""
 	}
-	return filepath.Join(dir, "humagen-cli", "catalog.json")
+	return filepath.Join(home, "catalog.json")
 }
 
 // projectCatalogPath walks up from the working directory to the first
@@ -237,7 +233,7 @@ func newCatalogCmd(ctx context.Context) *cobra.Command {
 		Short: "Inspect and validate the model catalog and presets",
 		Long: "The catalog declares model capabilities and named presets: ordered provider\n" +
 			"chains where every entry carries options resolved for its own model.\n" +
-			"Layers merge in order: embedded default, ~/.config/humagen-cli/catalog.json,\n" +
+			"Layers merge in order: embedded default, ~/.config/humagen/catalog.json,\n" +
 			".humagen/catalog.json in the project, $HUMAGEN_CATALOG, then each --catalog.",
 	}
 	cmd.AddCommand(newCatalogShowCmd(), newCatalogExplainCmd(), newCatalogValidateCmd(ctx), newCatalogLayersCmd(),
