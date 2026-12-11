@@ -123,15 +123,20 @@ type model struct {
 	// autoApproval is the approval mode for a session not yet created.
 	autoApproval bool
 
-	menu     menu
-	later    map[string]bool
-	pending  int
-	frame    int
-	ticking  bool
-	welcomed bool
-	notice   string
-	quitAt   time.Time
-	fatal    error
+	menu  menu
+	later map[string]bool
+	// expandAll opens every agent item; opened overrides it per item, by
+	// tool call id. focus is the item tab picked.
+	expandAll bool
+	opened    map[string]bool
+	focus     string
+	pending   int
+	frame     int
+	ticking   bool
+	welcomed  bool
+	notice    string
+	quitAt    time.Time
+	fatal     error
 }
 
 func newModel(ctx context.Context, o Options) *model {
@@ -156,6 +161,7 @@ func newModel(ctx context.Context, o Options) *model {
 		tr:        newTranscript(now),
 		nextAgent: o.Agent,
 		later:     map[string]bool{},
+		opened:    map[string]bool{},
 	}
 }
 
@@ -358,7 +364,7 @@ func (m *model) closeStream() {
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.paint.width = msg.Width
+		m.paint.width, m.paint.height = msg.Width, msg.Height
 		m.input.SetWidth(max(msg.Width-2, 10))
 		if !m.welcomed {
 			m.welcomed = true
@@ -486,6 +492,7 @@ func (m *model) show(s Session) tea.Cmd {
 		m.sessionID = s.ID
 		m.gen++
 		m.later = map[string]bool{}
+		m.opened, m.focus = map[string]bool{}, ""
 		cmds = append(cmds, m.watch(m.gen, s.ID, ""))
 	}
 	cmds = append(cmds, tea.Sequence(m.print(m.tr.apply(Event{Kind: "session", Session: &s}))...))
@@ -532,10 +539,16 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.input.Value() == "" {
 			return m, tea.Quit
 		}
+	case tea.KeyCtrlO:
+		m.expandAll = !m.expandAll
+		m.opened = map[string]bool{}
+		return m, nil
 	case tea.KeyEsc:
 		switch {
 		case m.menu.open():
 			m.menu.close()
+		case m.focus != "":
+			m.focus = ""
 		case docked:
 			m.later[q.ID] = true
 		case m.tr.busy():
@@ -558,11 +571,18 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.complete(it)
 			return m, nil
 		}
+		if m.input.Value() == "" && m.pick() {
+			return m, nil
+		}
 	case tea.KeyEnter:
 		if it, ok := m.menu.selected(); ok {
 			return m, m.choose(it)
 		}
 		text := m.input.Value()
+		if text == "" && m.focus != "" {
+			m.opened[m.focus] = !m.isOpen(m.focus)
+			return m, nil
+		}
 		if docked && q.Kind == "reply" && strings.TrimSpace(text) != "" {
 			m.input.Reset()
 			return m, m.answer(qm, q, Answer{Action: "reply", Text: strings.TrimSpace(text)})
@@ -586,6 +606,31 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	m.input.SetHeight(min(max(m.input.LineCount(), 1), 8))
 	m.refreshMenu()
 	return m, cmd
+}
+
+// pick moves the focus to the next agent item. It reports false when there
+// is none to pick.
+func (m *model) pick() bool {
+	calls := m.tr.agentCalls()
+	if len(calls) == 0 {
+		return false
+	}
+	next := 0
+	for i, c := range calls {
+		if c.id == m.focus {
+			next = (i + 1) % len(calls)
+		}
+	}
+	m.focus = calls[next].id
+	return true
+}
+
+// isOpen reports whether the agent item of call id shows its work.
+func (m *model) isOpen(id string) bool {
+	if open, ok := m.opened[id]; ok {
+		return open
+	}
+	return m.expandAll
 }
 
 // dockKey answers the docked question with one key.
@@ -713,7 +758,8 @@ func help() string {
 	b.WriteString(styleBold.Render("Keys") + "\n")
 	for _, k := range [][2]string{
 		{"enter", "Send"}, {"alt+enter", "New line"}, {"@", "Ask an agent"}, {"/", "Commands"},
-		{"shift+tab", "Switch approvals"}, {"esc", "Stop the session's work"}, {"ctrl+c twice", "Leave"},
+		{"shift+tab", "Switch approvals"}, {"tab", "Pick an agent at work"}, {"ctrl+o", "Open or close every agent's work"},
+		{"esc", "Stop the session's work"}, {"ctrl+c twice", "Leave"},
 	} {
 		b.WriteString("  " + keys(fmt.Sprintf("%-12s", k[0]), k[1]) + "\n")
 	}
@@ -735,8 +781,9 @@ func (m *model) View() string {
 	var live *liveRun
 	if hasRunning && running.Author.Kind == "agent" {
 		live = m.tr.live[running.Run]
+		now := m.now()
 		parts = append(parts, m.paint.live(running, live, m.frame, func(c *toolCall) string {
-			return m.tr.agentActivity(c.agent, running.Run)
+			return m.paint.agentItem(c, m.tr.agentRun(c.agent, running.Run), m.isOpen(c.id), c.id == m.focus, now, m.frame)
 		}))
 	}
 	if rows := m.paint.children(m.tr, m.frame); rows != "" {
@@ -763,6 +810,8 @@ func (m *model) View() string {
 	switch {
 	case m.notice != "":
 		parts = append(parts, "  "+styleWarning.Render(m.notice))
+	case m.input.Value() == "" && !m.menu.open() && len(m.tr.agentCalls()) > 0:
+		parts = append(parts, itemKeys())
 	case m.input.Value() == "" && !m.menu.open():
 		parts = append(parts, hints())
 	}

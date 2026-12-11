@@ -311,3 +311,45 @@ func TestWelcomeNamesTheServerAndWarnsAboutMemory(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentItemsStreamTogetherAndOpenOneByOne(t *testing.T) {
+	m := testModel(newFakeServer())
+	m.Update(openedMsg{session: Session{Summary: Summary{ID: "s1", Status: statusWorking}, Messages: []Message{agentMessage("r1", statusWorking, "")}}})
+	for _, e := range []RunEvent{
+		{Run: "r1", Session: "s1", Agent: "humagen", Type: eventToolCall, Data: json.RawMessage(`{"id":"m1","name":"agent","phase":"executing","arguments":{"agent":"researcher","title":"Find three facts"}}`)},
+		{Run: "r1", Session: "s1", Agent: "humagen", Type: eventToolCall, Data: json.RawMessage(`{"id":"m2","name":"agent","phase":"executing","arguments":{"agent":"writer","title":"Write one line"}}`)},
+		{Run: "c1", Session: "s1", Agent: "researcher", Type: eventToolCall, Data: json.RawMessage(`{"id":"t1","name":"web_search","phase":"executing","arguments":{"query":"vt100"}}`)},
+		{Run: "c1", Session: "s1", Agent: "researcher", Type: eventText, Data: json.RawMessage(`{"text":"The VT100 shipped in 1978."}`)},
+		{Run: "c2", Session: "s1", Agent: "writer", Type: eventText, Data: json.RawMessage(`{"text":"Terminals outlived their hardware."}`)},
+	} {
+		m.Update(eventMsg{gen: m.gen, event: Event{Kind: "run", Run: &e}})
+	}
+	view := ansi.Strip(m.View())
+	for _, want := range []string{"▸", "@researcher", "@writer", "The VT100 shipped in 1978.", "Terminals outlived their hardware.", "tab pick an agent"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("collapsed view lacks %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "web_search") {
+		t.Fatalf("a collapsed item shows its tool calls:\n%s", view)
+	}
+
+	m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	view = ansi.Strip(m.View())
+	if !strings.Contains(view, "▾") || !strings.Contains(view, "web_search  vt100") {
+		t.Fatalf("the picked item did not open:\n%s", view)
+	}
+	if strings.Count(view, "▾") != 1 {
+		t.Fatalf("enter opened more than the picked item:\n%s", view)
+	}
+
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+	if view = ansi.Strip(m.View()); strings.Count(view, "▾") != 2 {
+		t.Fatalf("ctrl+o did not open every item:\n%s", view)
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if m.focus != "" {
+		t.Fatal("esc kept the picked item")
+	}
+}

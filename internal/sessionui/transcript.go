@@ -268,9 +268,9 @@ func (t *transcript) run(e RunEvent) {
 	}
 }
 
-// agentActivity is the latest activity of a run of agent other than the
-// run except: an agent another run brought in.
-func (t *transcript) agentActivity(agent, except string) string {
+// agentRun is the latest run of agent other than the run except: the run of
+// an agent another run brought in.
+func (t *transcript) agentRun(agent, except string) *liveRun {
 	var latest *liveRun
 	for id, r := range t.live {
 		if id == except || r.agent != agent {
@@ -280,10 +280,35 @@ func (t *transcript) agentActivity(agent, except string) string {
 			latest = r
 		}
 	}
-	if latest == nil {
-		return ""
+	return latest
+}
+
+// agentActivity is the latest activity of agentRun.
+func (t *transcript) agentActivity(agent, except string) string {
+	if r := t.agentRun(agent, except); r != nil {
+		return r.last
 	}
-	return latest.last
+	return ""
+}
+
+// agentCalls are the calls the running message made to bring in other
+// agents, in the order it made them.
+func (t *transcript) agentCalls() []*toolCall {
+	m, ok := t.running()
+	if !ok {
+		return nil
+	}
+	r := t.live[m.Run]
+	if r == nil {
+		return nil
+	}
+	var out []*toolCall
+	for _, c := range r.tools {
+		if c.agent != "" {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // running is the message the terminal is drawing live: the first message

@@ -13,7 +13,10 @@ import (
 // painter draws the terminal's parts at one width.
 type painter struct {
 	width int
-	hues  map[string]float64
+	// height is the window's height. The live part stays within it, so the
+	// terminal never scrolls a frame it is redrawing.
+	height int
+	hues   map[string]float64
 	// names are agents' display names, for authors the server sends
 	// without one.
 	names map[string]string
@@ -175,18 +178,102 @@ func (p *painter) toolWith(t *toolCall, frame int, activity string) string {
 	return line
 }
 
-// live is the message a run is still writing. activity is what an agent a
-// tool call brought in is doing.
-func (p *painter) live(m Message, r *liveRun, frame int, activity func(*toolCall) string) string {
+// live is the message a run is still writing. item draws a call that
+// brought in another agent.
+func (p *painter) live(m Message, r *liveRun, frame int, item func(*toolCall) string) string {
 	var b strings.Builder
 	b.WriteString(p.header(m.Author.Name, m.Author.Display, thinkingFrames[frame%len(thinkingFrames)]))
 	if r != nil {
 		for _, t := range r.tools {
-			b.WriteString("\n" + p.toolWith(t, frame, activity(t)))
+			if t.agent != "" {
+				b.WriteString("\n" + item(t))
+				continue
+			}
+			b.WriteString("\n" + p.tool(t, frame))
 		}
 		if text := strings.TrimSpace(r.text.String()); text != "" {
-			b.WriteString("\n" + indent(ansi.Wrap(text, p.bodyWidth(), ""), "  "))
+			lines := strings.Split(ansi.Wrap(text, p.bodyWidth(), ""), "\n")
+			if room := p.liveRoom(b.String()); len(lines) > room {
+				lines = append([]string{styleMuted.Render("…")}, lines[len(lines)-room+1:]...)
+			}
+			b.WriteString("\n" + indent(strings.Join(lines, "\n"), "  "))
 		}
+	}
+	return b.String()
+}
+
+// liveRoom is how many lines of a streaming answer fit under above, with
+// room left for the input, the status line and the keys.
+func (p *painter) liveRoom(above string) int {
+	if p.height == 0 {
+		return 1 << 20
+	}
+	return max(p.height-lipgloss.Height(above)-10, 4)
+}
+
+// itemLines is how many of its latest lines an expanded agent item shows.
+const itemLines = 6
+
+// agentItem is an agent a run brought in. Collapsed, it is one line: the
+// agent, what it is doing, and for how long. Expanded, its own tool calls
+// and its latest lines follow. Every item streams at once.
+func (p *painter) agentItem(t *toolCall, run *liveRun, expanded, focused bool, now time.Time, frame int) string {
+	caret := "▸"
+	if expanded {
+		caret = "▾"
+	}
+	icon := styleSuccess.Render("✓")
+	switch t.state {
+	case toolRunning:
+		icon = styleMuted.Render(thinkingFrames[frame%len(thinkingFrames)])
+	case toolFailed:
+		icon = styleDanger.Render("✗")
+	}
+	name := p.agentStyle(t.agent)
+	if focused {
+		name = name.Underline(true)
+	}
+	line := "  " + styleMuted.Render(caret) + " " + icon + " " + name.Render("@"+t.agent)
+	var stats []string
+	if run != nil {
+		if t.state == toolRunning {
+			stats = append(stats, elapsed(now.Sub(run.started)))
+		}
+		if n := len(run.tools); n == 1 {
+			stats = append(stats, "1 tool")
+		} else if n > 1 {
+			stats = append(stats, fmt.Sprintf("%d tools", n))
+		}
+	}
+	tail := ""
+	if len(stats) > 0 {
+		tail = "  " + styleMuted.Render(strings.Join(stats, " · "))
+	}
+	detail := t.title
+	if run != nil && t.state == toolRunning && run.last != "" {
+		detail = run.last
+	}
+	if room := p.width - lipgloss.Width(line) - lipgloss.Width(tail) - 3; detail != "" && room > 8 && !expanded {
+		line += "  " + styleMuted.Render(ansi.Truncate(oneLine(detail), room, "…"))
+	}
+	line += tail
+	if !expanded {
+		return line
+	}
+	var b strings.Builder
+	b.WriteString(line)
+	if run == nil {
+		return b.String()
+	}
+	for _, c := range run.tools {
+		b.WriteString("\n    " + p.tool(c, frame))
+	}
+	if text := strings.TrimSpace(run.text.String()); text != "" {
+		lines := strings.Split(ansi.Wrap(text, max(p.width-8, 20), ""), "\n")
+		if len(lines) > itemLines {
+			lines = lines[len(lines)-itemLines:]
+		}
+		b.WriteString("\n" + indent(strings.Join(lines, "\n"), "      "))
 	}
 	return b.String()
 }
@@ -204,6 +291,11 @@ func (p *painter) working(r *liveRun, now time.Time, frame int) string {
 	}
 	return styleAccent.Render(thinkingFrames[frame%len(thinkingFrames)]+" "+verb+"…") +
 		styleMuted.Render(" "+elapsed(now.Sub(since))+" · esc to stop")
+}
+
+// itemKeys teaches the keys of agent items while there are some.
+func itemKeys() string {
+	return "  " + keys("tab", "pick an agent") + styleMuted.Render(" · ") + keys("enter", "open or close it") + styleMuted.Render(" · ") + keys("ctrl+o", "open or close all")
 }
 
 // children is one row for each child session that is still going.
