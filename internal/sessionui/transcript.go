@@ -17,6 +17,10 @@ const (
 	eventToolDone = "run.delta.tool.done.v1"
 )
 
+// agentTool is the tool a run calls to bring in another agent, as a mention
+// or a delegation does.
+const agentTool = "agent"
+
 // Message states the server reports.
 const (
 	statusWorking = "working"
@@ -53,6 +57,9 @@ type toolCall struct {
 	name  string
 	args  string
 	state toolState
+	// agent and title are set for a call that brings in another agent.
+	agent string
+	title string
 }
 
 // liveRun is what the stream has shown of a run that has not finished.
@@ -228,6 +235,15 @@ func (t *transcript) run(e RunEvent) {
 		}
 		if len(body.Arguments) > 0 {
 			c.args = argumentsLine(body.Arguments)
+			if c.name == agentTool {
+				var call struct {
+					Agent string `json:"agent"`
+					Title string `json:"title"`
+				}
+				if json.Unmarshal(body.Arguments, &call) == nil {
+					c.agent, c.title = call.Agent, call.Title
+				}
+			}
 		}
 		r.last = c.name
 	case eventToolDone:
@@ -250,6 +266,24 @@ func (t *transcript) run(e RunEvent) {
 			c.state = toolFailed
 		}
 	}
+}
+
+// agentActivity is the latest activity of a run of agent other than the
+// run except: an agent another run brought in.
+func (t *transcript) agentActivity(agent, except string) string {
+	var latest *liveRun
+	for id, r := range t.live {
+		if id == except || r.agent != agent {
+			continue
+		}
+		if latest == nil || r.started.After(latest.started) {
+			latest = r
+		}
+	}
+	if latest == nil {
+		return ""
+	}
+	return latest.last
 }
 
 // running is the message the terminal is drawing live: the first message

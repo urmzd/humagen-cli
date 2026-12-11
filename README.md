@@ -1,6 +1,6 @@
 <h1 align="center">Humagen CLI</h1>
 <p align="center">
-  Connect to a local or remote Humagen workspace from your terminal.
+  Work with a Humagen workspace's agents from your terminal, on a local or hosted server.
   <br><br>
   <a href="#installation">Install</a>
   &middot;
@@ -17,15 +17,16 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="showcase/workbench-profiles/after-wide.png">
-    <img src="showcase/workbench-profiles/after-narrow.png" alt="The workbench lists harness profiles and commands when you type /profile" width="80%">
+    <source media="(prefers-color-scheme: dark)" srcset="showcase/terminal/session-wide.png">
+    <img src="showcase/terminal/session-narrow.png" alt="Humagen answers in the terminal while a researcher agent works in a child session" width="80%">
   </picture>
 </p>
-<p align="center"><em>Recorded locally with the included review profile.</em></p>
+<p align="center"><em>Recorded against a local server.</em></p>
 
 ## Features
 
-- Switch harness profiles and entry points from the terminal workbench.
+- Talk to your workspace's agents in a terminal: one agent or several, with approvals, resume and `@` mentions.
+- Keep sessions on a local server that `humagen` installs and starts, or on a hosted one.
 - Run agents in scripts with saved sessions and JSON output.
 - Evaluate agent runs from the command line.
 - Expose a harness to MCP clients with `humagen-mcp`.
@@ -34,7 +35,7 @@
 
 ### From source
 
-Use [Go 1.26.11 or later](https://go.dev/dl/), Make, and an authenticated [GitHub CLI](https://cli.github.com/).
+Use [Go 1.27.4 or later](https://go.dev/dl/), Make, and an authenticated [GitHub CLI](https://cli.github.com/).
 
 ```sh
 gh repo clone urmzd/humagen-cli
@@ -46,21 +47,25 @@ Add your Go binary directory to `PATH` if needed. Use `go env GOBIN`, or `$(go e
 
 ### Release installer for macOS and Linux
 
-Use this command once a release is available. The installer verifies the binary checksum.
+The installer verifies each download against the release checksums. It also installs the local server, `humagenctl`. Set `HUMAGEN_SERVER=0` to skip the server.
 
 ```bash
-gh api -H 'Accept: application/vnd.github.raw+json' repos/urmzd/humagen-cli/contents/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/urmzd/humagen-cli/main/install.sh | bash
 ```
+
+Run `humagen update` to update `humagen` and `humagenctl` together.
 
 ## Quick Start
 
-Install the server executable `humagenctl` on your PATH for local use.
-Run `humagen` to start or reconnect to the local server and open its workspace.
-First interactive startup runs the server setup wizard. The server stays running after the CLI exits.
-Run `humagen server stop` to stop the local server that `humagen` started.
+Run `humagen` in a terminal. It starts or reconnects to the local server and opens a session.
+If `humagenctl` is missing, `humagen` asks once and installs it. First startup runs the server setup wizard.
+The server stays running after the CLI exits, so sessions continue. Run `humagen server stop` to stop it.
 
 ```sh
-humagen
+humagen                       # open the terminal on the selected server
+humagen "summarize open PRs"  # start a session with a first message
+humagen -c                    # continue your latest session
+humagen --web                 # open the workspace console in the browser
 humagen server status
 humagen configure
 humagen server stop
@@ -73,10 +78,9 @@ humagen context use local
 ```
 
 Remote contexts connect only to the saved address. Browser settings use that server's sign-in.
-Context files store token environment variable names. When that variable is unset, commands that need the token warn that none is sent. Use `--no-browser` to print the workspace link.
+Context files store token environment variable names. When that variable is unset, commands that need the token warn that none is sent. Without a terminal, `humagen` prints the workspace link.
 The default local address is `http://127.0.0.1:8080`. Set `HUMAGEN_LOCAL_URL` to use another port, with a loopback IP and an explicit port, such as `http://127.0.0.1:9000`. A host name such as `localhost` is refused. If another service already uses port 8080, `humagen` reports it and asks you to choose another port.
-Memory storage lasts until the server stops. Configure PostgreSQL on the server to keep runs and settings across restarts.
-Use `humagen workbench` for the existing local harness interface.
+Sessions live in the server's storage. The terminal shows it on the status line. Memory storage lasts until the server stops; configure PostgreSQL on the server to keep sessions across restarts.
 
 ## Examples
 

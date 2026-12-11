@@ -18,7 +18,8 @@ func TestConsolidatedCommands(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"chat", "ask", "rag", "kg", "eval"} {
-		if _, _, err := root.Find([]string{name}); err == nil {
+		// The root takes a prompt, so an unknown name finds the root itself.
+		if cmd, _, err := root.Find([]string{name}); err == nil && cmd != root {
 			t.Errorf("legacy command %s still registered", name)
 		}
 	}

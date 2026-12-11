@@ -15,7 +15,7 @@ import (
 
 	"github.com/gofrs/flock"
 	"github.com/spf13/cobra"
-	"github.com/urmzd/humagen-sdk/platformclient"
+	humagenapi "github.com/urmzd/humagen/pkg/client"
 )
 
 type serverTarget struct {
@@ -134,7 +134,7 @@ func newContextCmd() *cobra.Command {
 		if tokenEnv != "" && !tokenVariable.MatchString(tokenEnv) {
 			return fmt.Errorf("invalid token environment variable")
 		}
-		if _, err := platformclient.New(address, ""); err != nil {
+		if _, err := humagenapi.New(address, ""); err != nil {
 			return err
 		}
 		return changeContext(cmd.Context(), cmd.ErrOrStderr(), func(c *contextConfig) error {

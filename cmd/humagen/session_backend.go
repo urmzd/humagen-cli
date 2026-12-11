@@ -1,0 +1,234 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	humagenapi "github.com/urmzd/humagen/pkg/client"
+
+	"github.com/urmzd/humagen-cli/internal/sessionui"
+)
+
+// sessionBackend is the terminal's view of a Humagen server, through the
+// server's own client.
+type sessionBackend struct {
+	client *humagenapi.Client
+	target sessionui.Target
+	base   string
+}
+
+func newSessionBackend(ctx context.Context, sel selection) (*sessionBackend, error) {
+	workspace, err := sel.client.Workspace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &sessionBackend{
+		client: sel.client,
+		base:   strings.TrimRight(sel.target.URL, "/"),
+		target: sessionui.Target{
+			Context:   sel.name,
+			Address:   sel.target.URL,
+			Storage:   sel.status.Storage,
+			Workspace: workspace,
+			Local:     sel.name == "local",
+		},
+	}, nil
+}
+
+func (b *sessionBackend) Target() sessionui.Target { return b.target }
+
+// Platform roles take no work from people, so the terminal does not offer
+// them as agents to talk to.
+var platformJobs = map[string]bool{"approval": true, "housekeeper": true, "skill_runner": true}
+
+func (b *sessionBackend) Agents(ctx context.Context) ([]sessionui.Agent, error) {
+	agents, err := b.client.Agents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]sessionui.Agent, 0, len(agents))
+	for _, a := range agents {
+		if platformJobs[a.Job] {
+			continue
+		}
+		display := ""
+		if a.Look != nil {
+			display = a.Look.DisplayName
+		}
+		out = append(out, sessionui.Agent{Name: a.Spec.Name, Display: display, Description: a.Spec.Description, Coordinator: a.Job == "coordinator"})
+	}
+	return out, nil
+}
+
+func (b *sessionBackend) Hues(ctx context.Context, names ...string) (map[string]float64, error) {
+	if len(names) == 0 {
+		return map[string]float64{}, nil
+	}
+	marks, err := b.client.AgentMarks(ctx, names...)
+	return marks.Hues, err
+}
+
+func (b *sessionBackend) Sessions(ctx context.Context, limit int) ([]sessionui.Summary, error) {
+	page, err := b.client.Sessions(ctx, humagenapi.SessionQuery{Roots: true, Mine: true, Limit: limit})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]sessionui.Summary, 0, len(page.Sessions))
+	for _, s := range page.Sessions {
+		out = append(out, serverSummary(s))
+	}
+	return out, nil
+}
+
+func (b *sessionBackend) Create(ctx context.Context, text, agent string) (sessionui.Session, error) {
+	v, err := b.client.CreateSession(ctx, humagenapi.SessionInput{Text: text, Agent: agent})
+	return serverSession(v), err
+}
+
+func (b *sessionBackend) Open(ctx context.Context, id string) (sessionui.Session, error) {
+	v, err := b.client.Session(ctx, id, humagenapi.SessionRead{})
+	return serverSession(v), err
+}
+
+func (b *sessionBackend) Send(ctx context.Context, id, text, agent string) (sessionui.Session, error) {
+	v, err := b.client.Send(ctx, id, humagenapi.MessageInput{Text: text, Agent: agent})
+	return serverSession(v), err
+}
+
+func (b *sessionBackend) Handoff(ctx context.Context, id, agent string) (sessionui.Session, error) {
+	v, err := b.client.Handoff(ctx, id, agent)
+	return serverSession(v), err
+}
+
+func (b *sessionBackend) Stop(ctx context.Context, id string) error {
+	return b.client.Stop(ctx, id, true)
+}
+
+func (b *sessionBackend) Answer(ctx context.Context, run, question string, a sessionui.Answer) error {
+	return b.client.Answer(ctx, run, question, humagenapi.Answer{Action: a.Action, Choice: a.Choice, Text: a.Text})
+}
+
+func (b *sessionBackend) SetApproval(ctx context.Context, id string, auto bool) error {
+	mode := "ask"
+	if auto {
+		mode = "auto"
+	}
+	return b.client.SetApproval(ctx, id, mode)
+}
+
+func (b *sessionBackend) ConsoleURL(id string) string {
+	if id == "" {
+		return b.client.Console(false)
+	}
+	return b.base + "/sessions/" + id
+}
+
+func (b *sessionBackend) Watch(ctx context.Context, id, lastEventID string) (sessionui.Stream, error) {
+	s, err := b.client.Watch(ctx, id, lastEventID)
+	if err != nil {
+		return nil, err
+	}
+	return sessionStream{s}, nil
+}
+
+// sessionStream reads the server's session events as the terminal's.
+type sessionStream struct{ s *humagenapi.SessionStream }
+
+func (s sessionStream) Close() error { return s.s.Close() }
+
+func (s sessionStream) Next() (sessionui.Event, error) {
+	for {
+		e, err := s.s.Next()
+		if err != nil {
+			return sessionui.Event{}, err
+		}
+		out := sessionui.Event{Kind: e.Kind, ID: e.ID}
+		switch e.Kind {
+		case "session", "session-reset":
+			if e.View == nil {
+				continue
+			}
+			v := serverSession(*e.View)
+			out.Session = &v
+		case "run":
+			var run struct {
+				Session string          `json:"session"`
+				Type    string          `json:"type"`
+				Run     string          `json:"run"`
+				Agent   string          `json:"agent"`
+				Data    json.RawMessage `json:"data"`
+			}
+			if json.Unmarshal(e.Run, &run) != nil || run.Run == "" {
+				continue
+			}
+			out.Run = &sessionui.RunEvent{Run: run.Run, Agent: run.Agent, Session: run.Session, Type: run.Type, Data: run.Data}
+		default:
+			continue
+		}
+		return out, nil
+	}
+}
+
+func serverSummary(s humagenapi.SessionSummary) sessionui.Summary {
+	title := s.Title
+	if title == "" {
+		title = s.Conversation.Title
+	}
+	return sessionui.Summary{ID: s.ID, Agent: s.Agent, Title: title, Status: s.Status, UpdatedAt: s.UpdatedAt, WaitingOnYou: s.Conversation.WaitingOnYou}
+}
+
+func serverSession(v humagenapi.SessionView) sessionui.Session {
+	out := sessionui.Session{Summary: serverSummary(v.SessionSummary)}
+	if a := v.Thread.Approval; a != nil && a.Mode == "auto" {
+		out.AutoApproval = true
+	}
+	if u := v.Usage; u != nil {
+		out.Usage = sessionui.Usage{
+			InputTokens:  int64(u.Total.PromptTokens),
+			OutputTokens: int64(u.Total.CompletionTokens),
+		}
+		if u.Total.Cost != nil {
+			out.Usage.CostMicroUSD = u.Total.Cost.Micros
+		}
+		if u.Context != nil {
+			out.Usage.ContextTokens, out.Usage.ContextWindow = int64(u.Context.Tokens), int64(u.Context.Window)
+		}
+	}
+	for _, c := range v.Children {
+		out.Children = append(out.Children, serverSummary(c))
+	}
+	for _, m := range v.Messages {
+		out.Messages = append(out.Messages, serverMessage(m))
+	}
+	return out
+}
+
+func serverMessage(m humagenapi.SessionMessage) sessionui.Message {
+	out := sessionui.Message{
+		ID:     m.ID,
+		Author: sessionui.Author{Kind: m.Author.Kind, Name: m.Author.Name, Display: m.Author.Display},
+		Status: m.Status,
+		At:     m.At,
+	}
+	var text []string
+	for _, p := range m.Parts {
+		if p.Type == "text" && strings.TrimSpace(p.Text) != "" {
+			text = append(text, p.Text)
+		}
+	}
+	out.Text = strings.Join(text, "\n\n")
+	if r := m.Run; r != nil {
+		out.Run = r.ID
+		out.Error = r.Error
+		yours := m.Ask == nil || m.Ask.Yours
+		for _, q := range r.Waits() {
+			uq := sessionui.Question{ID: q.ID, Kind: q.Kind, Agent: q.Agent, Prompt: q.Prompt, Options: q.Options, Yours: yours}
+			if q.Tool != nil {
+				uq.Tool = &sessionui.QuestionTool{Name: q.Tool.Name, Arguments: q.Tool.Arguments}
+			}
+			out.Questions = append(out.Questions, uq)
+		}
+	}
+	return out
+}

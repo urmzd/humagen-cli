@@ -478,7 +478,7 @@ func TestMediaLabel(t *testing.T) {
 		{
 			mediaInfo{kind: types.KindImageOut, mediaType: "image/png", width: 1024, height: 768, size: 1536 << 10, filename: "a.png",
 				locator: types.ArtifactScheme + strings.Repeat("ab", 32)},
-			"[image image/png 1024x768 · 1.5 MB · a.png · saige-artifact://abababababab…]",
+			"[image image/png 1024x768 · 1.5 MB · a.png · humagen-artifact://abababababab…]",
 		},
 		{mediaInfo{kind: types.KindDocument, mediaType: "application/pdf", size: 900, unresolved: "storage full"}, "[document application/pdf · 900 B · not kept: storage full]"},
 		{mediaInfo{kind: types.KindAudioOut, mediaType: "audio/mp3", duration: 2500 * time.Millisecond, transcript: "hi there"}, "[audio audio/mp3 · 2.5s] hi there"},
@@ -506,7 +506,7 @@ func TestVerboseRendersParts(t *testing.T) {
 	got := plain(out.String())
 	for _, want := range []string{
 		"Here is the chart you asked for.",
-		"[image image/png 1024x768 · 120 KB · chart.png · saige-artifact://9f1c9f1c9f1c…]",
+		"[image image/png 1024x768 · 120 KB · chart.png · humagen-artifact://9f1c9f1c9f1c…]",
 		"[1] Dataset https://example.com/data",
 		"[2] Method https://example.com/method",
 		iconRefusal + " declined: I won't share the raw rows.",

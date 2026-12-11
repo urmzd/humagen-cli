@@ -33,7 +33,7 @@ func TestWorkspaceCommandsRefuseWhatTheyDoNotRead(t *testing.T) {
 		}
 	}
 	_, err := runRoot(t, "--agents-dir", "examples/agents")
-	if err == nil || !strings.Contains(err.Error(), "humagen workbench --agents-dir") {
+	if err == nil || !strings.Contains(err.Error(), "--agents-dir") || !strings.Contains(err.Error(), "humagen agent run") {
 		t.Errorf("bare humagen with --agents-dir: %v", err)
 	}
 	var coded interface{ ExitCode() int }
@@ -271,7 +271,7 @@ func TestAnUnsetTokenVariableIsNamed(t *testing.T) {
 		}
 	}
 	// Opening the workspace makes no authenticated call.
-	if out, err := runRoot(t, "--no-browser"); err != nil || strings.Contains(out, warning) {
+	if out, err := runRoot(t); err != nil || strings.Contains(out, warning) {
 		t.Fatalf("open: %v\n%s", err, out)
 	}
 }
@@ -304,7 +304,7 @@ func TestALocalPortTakenByAnotherServiceIsNamed(t *testing.T) {
 	other := httptest.NewServer(http.NotFoundHandler())
 	defer other.Close()
 	t.Setenv("HUMAGEN_LOCAL_URL", other.URL)
-	for _, args := range [][]string{{"--no-browser"}, {"server", "status"}, {"evals", "run", "smoke"}} {
+	for _, args := range [][]string{{}, {"server", "status"}, {"evals", "run", "smoke"}} {
 		_, err := runRoot(t, args...)
 		if err == nil || !strings.Contains(err.Error(), strings.TrimPrefix(other.URL, "http://")+" is taken by something that is not a Humagen server") || !strings.Contains(err.Error(), "HUMAGEN_LOCAL_URL") {
 			t.Fatalf("%v: %v", args, err)

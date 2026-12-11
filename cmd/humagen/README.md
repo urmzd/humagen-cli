@@ -6,12 +6,13 @@ Agent execution, persistent sessions, knowledge operations, and live evals from 
 go install ./cmd/humagen
 ```
 
-For public release assets, use the [install script](../../install.sh). Update in place with `humagen update`, or check without installing via `humagen update --check`. Updates are verified against the release's `SHA256SUMS`.
+For public release assets, use the [install script](../../install.sh). Update `humagen` and `humagenctl` in place with `humagen update`, or check without installing via `humagen update --check`. Updates are verified against each release's `SHA256SUMS`.
 
 ## Workspace
 
 ```sh
-humagen                           # Start or reconnect to the local server
+humagen                           # Open the terminal on the selected server
+humagen --web                     # Open the workspace console in the browser
 humagen configure                 # Open workspace settings
 humagen server status             # Inspect the selected server
 humagen server stop               # Stop the local server humagen started
@@ -20,7 +21,7 @@ humagen context use team
 humagen evals run smoke           # Submit the saved suite to the selected server
 ```
 
-Install `humagenctl` on PATH for local startup. Remote contexts need only the client.
+`humagen` installs `humagenctl`, the local server, when it is missing and asks you first. Remote contexts need only the client.
 The local server's log is `server-PORT.log` in the user cache directory, under `humagen-cli` (`%LocalAppData%\humagen-cli` on Windows). A log over 4 MiB is moved to `server-PORT.log.1` before the next start.
 When another service holds the local port, `humagen` says so. Set `HUMAGEN_LOCAL_URL` to another loopback port, such as `http://127.0.0.1:8090`.
 
@@ -28,37 +29,41 @@ When another service holds the local port, `humagen` says so. Set `HUMAGEN_LOCAL
 
 A context saved with `--token-env NAME` sends the token in `NAME`. When `NAME` is unset or empty, commands that make authenticated calls warn that no token is sent. These are `server status`, `configure --show`, `configure --file` and `evals run SUITE`. A sign-in refusal then names the variable.
 
-A bare `humagen` exits with status 2 when given a harness flag such as `--agents-dir`. Pass that flag to `humagen workbench` instead.
+A bare `humagen` works on the server, so it exits with status 2 when given a flag that only local agent runs read, such as `--agents-dir`. Pass those flags to `humagen agent run` or `humagen profile run`.
 
-## Terminal workbench
+## Terminal
 
-Run `humagen workbench` from a terminal to open a local multi-turn harness session. Type `/` to browse commands and skills. Use the arrow keys to select an item, Tab to fill it in, and Enter to submit. Type `/evals run --` to find flags, or `/help evals run` to read the command usage.
+Run `humagen` in a terminal to open a session on the selected server. Without a terminal, or with `--web`, it opens or prints the workspace console instead.
 
-Try `/evals` for the workflow, then `/evals validate PATH` to run the validator locally. Use `/evals ask <request>` to ask the assistant about the workflow, or describe the task in plain language. The assistant can inspect command help and recommend a command for you to run. Humagen only opens a model connection when you send a prompt.
-
-Use `/quit` to leave the workbench and Esc to cancel an active command. Run script and protocol commands from the shell as before. The workbench session stays in memory. Use `humagen agent run --session ID` for saved conversations.
-
-### Harness profiles
-
-Type `/profile ` to complete profiles in the working directory. Type
-`/profile NAME ` to complete an entry point. Press Enter to switch. If the
-profile has one entry point, Humagen selects it automatically. You can also
-pass a path to a `<name>.humagen.yml` file. The header shows the active profile's
-name, version, and entry point.
-
-Humagen keeps a conversation for each profile revision and entry point until
-you quit. Switching starts a fresh transcript view. The agent resumes its
-conversation history when you return. Use `/profile default` for the workbench
-assistant and `/profile guide` for the profile management skill.
-
-```bash
-# Create and check a profile alongside its workspace.
-humagen profile init review.humagen.yml --agent repo-steward@1.2.0 --entrypoint review
-humagen profile validate review.humagen.yml --agents-dir examples/agents
-humagen workbench --agents-dir examples/agents
+```sh
+humagen                          # a new session; the first message starts it
+humagen "triage the open issues" # start with a first message
+humagen --agent researcher       # who answers a new session
+humagen -c                       # continue your latest session
+humagen -r th-123                # open a session by ID
 ```
 
-Then enter `/profile review` in the workbench.
+The terminal shows the session as the server stores it, so the console shows the same session. Finished messages go to your terminal's scrollback. The running answer streams below them with its tool calls. Each agent the session brings in gets one row while it works.
+
+| Key | Does |
+| --- | --- |
+| `enter` | Send. `alt+enter` adds a line. |
+| `@` | Complete an agent's name. The mention brings that agent in. |
+| `/` | Complete a command: `/new`, `/sessions`, `/agents`, `/approvals`, `/stop`, `/web`, `/help`, `/quit`. |
+| `shift+tab` | Switch who decides tool calls: you, or the workspace's approval agent. |
+| `esc` | Stop the session's work, or close a menu. |
+| `y` / `n` | Allow or deny a tool call that waits for you. A choice takes `1`-`9`; a question takes a typed reply. |
+| `ctrl+c` twice | Leave. Work on the server continues. |
+
+The status line names the server, its storage, the approval mode and the session's tokens and cost. Memory storage is marked: its sessions end when the server stops.
+
+Local profiles (`<name>.humagen.yml`) run on this machine with `humagen profile run`:
+
+```bash
+humagen profile init review.humagen.yml --agent repo-steward@1.2.0 --entrypoint review
+humagen profile validate review.humagen.yml --agents-dir examples/agents
+humagen profile run review.humagen.yml review "Review the last commit" --agents-dir examples/agents
+```
 
 ## Agent runs and sessions
 

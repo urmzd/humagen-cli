@@ -36,6 +36,12 @@ type Options struct {
 // Run opens the terminal and returns when the person leaves it.
 func Run(ctx context.Context, o Options) error {
 	m := newModel(ctx, o)
+	// Ask the terminal for its background once, before the program reads its
+	// input: colors and Markdown follow it.
+	m.paint.style = "light"
+	if lipgloss.HasDarkBackground() {
+		m.paint.style = "dark"
+	}
 	opts := []tea.ProgramOption{tea.WithContext(ctx)}
 	if o.Input != nil {
 		opts = append(opts, tea.WithInput(o.Input))
@@ -145,7 +151,7 @@ func newModel(ctx context.Context, o Options) *model {
 	in.Focus()
 	return &model{
 		ctx: ctx, o: o, now: now,
-		paint:     &painter{width: 80, hues: map[string]float64{}},
+		paint:     &painter{width: 80, hues: map[string]float64{}, names: map[string]string{}},
 		input:     in,
 		tr:        newTranscript(now),
 		nextAgent: o.Agent,
@@ -366,6 +372,14 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notice = "Could not list agents: " + msg.err.Error()
 		}
 		m.agents = msg.agents
+		for _, a := range msg.agents {
+			switch {
+			case a.Display != "":
+				m.paint.names[a.Name] = a.Display
+			case a.Coordinator:
+				m.paint.names[a.Name] = "Humagen"
+			}
+		}
 		for k, v := range msg.hues {
 			m.paint.hues[k] = v
 		}
@@ -397,12 +411,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.gen != m.gen {
 			return m, nil
 		}
-		cmds := m.print(m.tr.apply(msg.event))
-		cmds = append(cmds, next(msg.gen, m.stream))
+		cmds := []tea.Cmd{tea.Sequence(m.print(m.tr.apply(msg.event))...), next(msg.gen, m.stream)}
 		if m.animating() {
 			cmds = append(cmds, m.tick())
 		}
-		return m, tea.Sequence(cmds...)
+		return m, tea.Batch(cmds...)
 	case streamEndedMsg:
 		if msg.gen != m.gen || m.ctx.Err() != nil {
 			return m, nil
@@ -475,11 +488,11 @@ func (m *model) show(s Session) tea.Cmd {
 		m.later = map[string]bool{}
 		cmds = append(cmds, m.watch(m.gen, s.ID, ""))
 	}
-	cmds = append(cmds, m.print(m.tr.apply(Event{Kind: "session", Session: &s}))...)
+	cmds = append(cmds, tea.Sequence(m.print(m.tr.apply(Event{Kind: "session", Session: &s}))...))
 	if m.animating() {
 		cmds = append(cmds, m.tick())
 	}
-	return tea.Sequence(cmds...)
+	return tea.Batch(cmds...)
 }
 
 func (m *model) reconnect(gen int) tea.Cmd {
@@ -722,7 +735,9 @@ func (m *model) View() string {
 	var live *liveRun
 	if hasRunning && running.Author.Kind == "agent" {
 		live = m.tr.live[running.Run]
-		parts = append(parts, m.paint.live(running, live, m.frame))
+		parts = append(parts, m.paint.live(running, live, m.frame, func(c *toolCall) string {
+			return m.tr.agentActivity(c.agent, running.Run)
+		}))
 	}
 	if rows := m.paint.children(m.tr, m.frame); rows != "" {
 		parts = append(parts, rows)

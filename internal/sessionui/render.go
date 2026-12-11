@@ -14,9 +14,16 @@ import (
 type painter struct {
 	width int
 	hues  map[string]float64
+	// names are agents' display names, for authors the server sends
+	// without one.
+	names map[string]string
 	// markdown renders agent answers; it is rebuilt when the width changes.
 	markdown      *glamour.TermRenderer
 	markdownWidth int
+	// style is glamour's standard style, "dark" or "light". It is chosen
+	// before the program starts: asking the terminal while the program
+	// reads its input blocks.
+	style string
 }
 
 // bodyWidth is the width of indented text.
@@ -49,7 +56,8 @@ func (p *painter) welcome(t Target) string {
 	body := lipgloss.JoinHorizontal(lipgloss.Top, mark, "   ", lipgloss.JoinVertical(lipgloss.Left, lines...))
 	panel := stylePanel.Width(min(p.width-2, 64)).Render("\n" + body + "\n")
 	if t.Storage == "memory" {
-		panel += "\n" + styleWarning.Render("  Sessions are kept in memory and end when the server stops.")
+		note := ansi.Wrap("Sessions are kept in memory and end when the server stops.", max(p.width-4, 20), "")
+		panel += "\n" + indent(styleWarning.Render(note), "  ")
 	}
 	return panel
 }
@@ -75,6 +83,9 @@ func (p *painter) person(m Message) string {
 
 // header is the line that names the agent of a message.
 func (p *painter) header(name, display, glyph string) string {
+	if display == "" {
+		display = p.names[name]
+	}
 	if display == "" {
 		display = name
 	}
@@ -111,7 +122,11 @@ func (p *painter) finished(m printable) string {
 func (p *painter) answer(text string) string {
 	w := p.bodyWidth()
 	if p.markdown == nil || p.markdownWidth != w {
-		r, err := glamour.NewTermRenderer(glamour.WithAutoStyle(), glamour.WithWordWrap(w), glamour.WithEmoji())
+		style := p.style
+		if style == "" {
+			style = "dark"
+		}
+		r, err := glamour.NewTermRenderer(glamour.WithStandardStyle(style), glamour.WithWordWrap(w), glamour.WithEmoji())
 		if err != nil {
 			return indent(ansi.Wrap(text, w, ""), "  ")
 		}
@@ -124,8 +139,13 @@ func (p *painter) answer(text string) string {
 	return strings.Trim(out, "\n")
 }
 
-// tool is one tool call on one line.
+// tool is one tool call on one line. A call to another agent shows the agent
+// in its hue, and while it works, what it is doing.
 func (p *painter) tool(t *toolCall, frame int) string {
+	return p.toolWith(t, frame, "")
+}
+
+func (p *painter) toolWith(t *toolCall, frame int, activity string) string {
 	icon := styleSuccess.Render("✓")
 	switch t.state {
 	case toolRunning:
@@ -138,22 +158,31 @@ func (p *painter) tool(t *toolCall, frame int) string {
 		name = "tool"
 	}
 	line := "  " + icon + " " + name
-	if t.args != "" {
+	detail := t.args
+	if t.agent != "" {
+		line = "  " + icon + " " + p.agentStyle(t.agent).Render("@"+t.agent)
+		detail = t.title
+		if t.state == toolRunning && activity != "" {
+			detail = activity
+		}
+	}
+	if detail != "" {
 		room := p.width - lipgloss.Width(line) - 3
 		if room > 8 {
-			line += "  " + styleMuted.Render(ansi.Truncate(oneLine(t.args), room, "…"))
+			line += "  " + styleMuted.Render(ansi.Truncate(oneLine(detail), room, "…"))
 		}
 	}
 	return line
 }
 
-// live is the message a run is still writing.
-func (p *painter) live(m Message, r *liveRun, frame int) string {
+// live is the message a run is still writing. activity is what an agent a
+// tool call brought in is doing.
+func (p *painter) live(m Message, r *liveRun, frame int, activity func(*toolCall) string) string {
 	var b strings.Builder
 	b.WriteString(p.header(m.Author.Name, m.Author.Display, thinkingFrames[frame%len(thinkingFrames)]))
 	if r != nil {
 		for _, t := range r.tools {
-			b.WriteString("\n" + p.tool(t, frame))
+			b.WriteString("\n" + p.toolWith(t, frame, activity(t)))
 		}
 		if text := strings.TrimSpace(r.text.String()); text != "" {
 			b.WriteString("\n" + indent(ansi.Wrap(text, p.bodyWidth(), ""), "  "))
@@ -207,9 +236,16 @@ func (p *painter) children(tr *transcript, frame int) string {
 
 // dock is the question a run waits on, with its keys.
 func (p *painter) dock(q Question, m Message) string {
-	who := m.Author.Label()
+	name := m.Author.Name
 	if q.Agent != "" {
-		who = q.Agent
+		name = q.Agent
+	}
+	who := p.names[name]
+	if who == "" && name == m.Author.Name {
+		who = m.Author.Label()
+	}
+	if who == "" {
+		who = name
 	}
 	var lines []string
 	switch q.Kind {

@@ -106,7 +106,7 @@ func TestOnlyTheLocalContextStartsALocalServer(t *testing.T) {
 			t.Fatal(args, out, err)
 		}
 	}
-	for _, args := range [][]string{{"--no-browser"}, {"configure", "--no-browser"}, {"evals", "run", "smoke"}, {"server", "status"}} {
+	for _, args := range [][]string{{}, {"configure", "--no-browser"}, {"evals", "run", "smoke"}, {"server", "status"}} {
 		if _, err := runRoot(t, args...); err == nil {
 			t.Fatalf("%v: a dead remote succeeded", args)
 		}
@@ -118,7 +118,7 @@ func TestOnlyTheLocalContextStartsALocalServer(t *testing.T) {
 	if out, err := runRoot(t, "context", "use", "local"); err != nil {
 		t.Fatal(out, err)
 	}
-	if _, err := runRoot(t, "--no-browser"); err == nil {
+	if _, err := runRoot(t); err == nil {
 		t.Fatal("the fake server became ready")
 	}
 	data, err := os.ReadFile(calls)
