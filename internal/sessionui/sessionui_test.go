@@ -1,0 +1,313 @@
+package sessionui
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// fakeServer is an in-memory Backend that records what the terminal asked.
+type fakeServer struct {
+	mu       sync.Mutex
+	target   Target
+	agents   []Agent
+	sessions map[string]Session
+	created  []string
+	sent     []string
+	stopped  []string
+	answers  []Answer
+	handoffs []string
+	auto     map[string]bool
+}
+
+func newFakeServer() *fakeServer {
+	return &fakeServer{
+		target:   Target{Context: "local", Address: "http://127.0.0.1:8080", Storage: "postgres", Workspace: "Acme", Local: true},
+		agents:   []Agent{{Name: "humagen", Display: "Humagen", Coordinator: true}, {Name: "researcher", Display: "Researcher", Description: "Finds sources."}},
+		sessions: map[string]Session{},
+		auto:     map[string]bool{},
+	}
+}
+
+func (f *fakeServer) Target() Target { return f.target }
+func (f *fakeServer) Agents(context.Context) ([]Agent, error) {
+	return f.agents, nil
+}
+
+func (f *fakeServer) Hues(_ context.Context, names ...string) (map[string]float64, error) {
+	out := map[string]float64{}
+	for i, n := range names {
+		out[n] = float64(40 * i)
+	}
+	return out, nil
+}
+
+func (f *fakeServer) Sessions(_ context.Context, limit int) ([]Summary, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []Summary
+	for _, s := range f.sessions {
+		out = append(out, s.Summary)
+	}
+	return out[:min(limit, len(out))], nil
+}
+
+func (f *fakeServer) Create(_ context.Context, text, agent string) (Session, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.created = append(f.created, agent+":"+text)
+	s := Session{Summary: Summary{ID: "s1", Agent: "humagen", Status: statusWorking}}
+	s.Messages = []Message{
+		{ID: "m1", Author: Author{Kind: "person", Name: "ada"}, Status: statusDone, Text: text},
+		{ID: "r1", Run: "r1", Author: Author{Kind: "agent", Name: "humagen", Display: "Humagen"}, Status: statusWorking},
+	}
+	f.sessions[s.ID] = s
+	return s, nil
+}
+
+func (f *fakeServer) Open(_ context.Context, id string) (Session, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.sessions[id], nil
+}
+
+func (f *fakeServer) Send(_ context.Context, id, text, _ string) (Session, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sent = append(f.sent, text)
+	return f.sessions[id], nil
+}
+
+func (f *fakeServer) Watch(context.Context, string, string) (Stream, error) {
+	return emptyStream{}, nil
+}
+
+func (f *fakeServer) Handoff(_ context.Context, id, agent string) (Session, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.handoffs = append(f.handoffs, agent)
+	return f.sessions[id], nil
+}
+
+func (f *fakeServer) Stop(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stopped = append(f.stopped, id)
+	return nil
+}
+
+func (f *fakeServer) Answer(_ context.Context, _, _ string, a Answer) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.answers = append(f.answers, a)
+	return nil
+}
+
+func (f *fakeServer) SetApproval(_ context.Context, id string, auto bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.auto[id] = auto
+	return nil
+}
+
+func (f *fakeServer) ConsoleURL(id string) string { return f.target.Address + "/sessions/" + id }
+
+type emptyStream struct{}
+
+func (emptyStream) Next() (Event, error) { return Event{}, io.EOF }
+func (emptyStream) Close() error         { return nil }
+
+func run(t *testing.T, cmd tea.Cmd) tea.Msg {
+	t.Helper()
+	if cmd == nil {
+		t.Fatal("no command")
+	}
+	return cmd()
+}
+
+func testModel(f *fakeServer) *model {
+	m := newModel(context.Background(), Options{Backend: f, Now: func() time.Time { return time.Unix(0, 0) }})
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	return m
+}
+
+func typeText(m *model, s string) {
+	for _, r := range s {
+		m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+}
+
+func agentMessage(id, status, text string) Message {
+	return Message{ID: id, Run: id, Author: Author{Kind: "agent", Name: "humagen", Display: "Humagen"}, Status: status, Text: text}
+}
+
+func TestTranscriptPrintsFinishedMessagesInOrder(t *testing.T) {
+	tr := newTranscript(time.Now)
+	s := Session{Summary: Summary{ID: "s"}, Messages: []Message{
+		{ID: "p1", Author: Author{Kind: "person"}, Status: statusDone, Text: "hi"},
+		agentMessage("r1", statusWorking, ""),
+		{ID: "p2", Author: Author{Kind: "person"}, Status: statusDone, Text: "and also"},
+	}}
+	got := tr.apply(Event{Kind: "session", Session: &s})
+	if len(got) != 1 || got[0].ID != "p1" {
+		t.Fatalf("printed %+v, want only p1: a message waits for the run before it", got)
+	}
+	s.Messages[1].Status = statusDone
+	got = tr.apply(Event{Kind: "session", Session: &s})
+	if len(got) != 2 || got[0].ID != "r1" || got[1].ID != "p2" {
+		t.Fatalf("printed %+v, want r1 then p2", got)
+	}
+	if again := tr.apply(Event{Kind: "session", Session: &s}); len(again) != 0 {
+		t.Fatalf("printed %d messages twice", len(again))
+	}
+}
+
+func TestTranscriptKeepsStreamedToolCallsWithTheAnswer(t *testing.T) {
+	tr := newTranscript(time.Now)
+	s := Session{Summary: Summary{ID: "s"}, Messages: []Message{agentMessage("r1", statusWorking, "")}}
+	tr.apply(Event{Kind: "session", Session: &s})
+	for _, e := range []RunEvent{
+		{Run: "r1", Session: "s", Type: eventToolCall, Data: json.RawMessage(`{"id":"c1","name":"web_search","phase":"executing","arguments":{"query":"humagen pricing"}}`)},
+		{Run: "r1", Session: "s", Type: eventToolDone, Data: json.RawMessage(`{"id":"c1"}`)},
+		{Run: "r1", Session: "s", Type: eventText, Data: json.RawMessage(`{"text":"Here is "}`)},
+		{Run: "r1", Session: "s", Type: eventText, Data: json.RawMessage(`{"text":"the answer."}`)},
+		{Run: "r1", Session: "s", Type: eventText, Data: json.RawMessage(`{"text":"inner","parent":["c9"]}`)},
+	} {
+		tr.apply(Event{Kind: "run", Run: &e})
+	}
+	live := tr.live["r1"]
+	if got := live.text.String(); got != "Here is the answer." {
+		t.Fatalf("live text %q: text inside a tool call must not join the answer", got)
+	}
+	if len(live.tools) != 1 || live.tools[0].args != "humagen pricing" || live.tools[0].state != toolDone {
+		t.Fatalf("tools %+v", live.tools[0])
+	}
+	s.Messages[0] = agentMessage("r1", statusDone, "Here is the answer.")
+	got := tr.apply(Event{Kind: "session", Session: &s})
+	if len(got) != 1 || len(got[0].tools) != 1 {
+		t.Fatalf("printed %+v, want the answer with its tool call", got)
+	}
+	out := ansi.Strip((&painter{width: 80, hues: map[string]float64{}}).finished(got[0]))
+	for _, want := range []string{"⠶ Humagen", "✓ web_search  humagen pricing", "answer"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("finished message lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestChildSessionsShowTheirLatestActivity(t *testing.T) {
+	tr := newTranscript(time.Now)
+	s := Session{Summary: Summary{ID: "s", Status: statusWorking}, Children: []Summary{
+		{ID: "c1", Agent: "researcher", Status: statusWorking, Title: "Pricing"},
+		{ID: "c2", Agent: "writer", Status: statusDone},
+	}}
+	tr.apply(Event{Kind: "session", Session: &s})
+	tr.apply(Event{Kind: "run", Run: &RunEvent{Run: "x", Session: "c1", Agent: "researcher", Type: eventToolCall, Data: json.RawMessage(`{"id":"t","name":"fetch_page","phase":"requested"}`)}})
+	out := ansi.Strip((&painter{width: 80, hues: map[string]float64{}}).children(tr, 0))
+	if !strings.Contains(out, "researcher") || !strings.Contains(out, "fetch_page") {
+		t.Fatalf("children row %q lacks the working child and its tool", out)
+	}
+	if strings.Contains(out, "writer") {
+		t.Fatalf("children row %q shows a finished child", out)
+	}
+}
+
+func TestSubmitCreatesASessionThenPostsToIt(t *testing.T) {
+	f := newFakeServer()
+	m := testModel(f)
+	m.nextAgent = "researcher"
+	m.Update(run(t, m.submit("find the pricing page")))
+	if m.sessionID != "s1" || len(f.created) != 1 || f.created[0] != "researcher:find the pricing page" {
+		t.Fatalf("session %q created %v", m.sessionID, f.created)
+	}
+	m.Update(run(t, m.submit("thanks")))
+	if len(f.sent) != 1 || f.sent[0] != "thanks" {
+		t.Fatalf("sent %v", f.sent)
+	}
+}
+
+func TestApprovalIsAnsweredWithOneKey(t *testing.T) {
+	f := newFakeServer()
+	m := testModel(f)
+	msg := agentMessage("r1", statusWaiting, "")
+	msg.Questions = []Question{{ID: "q1", Kind: "approval", Yours: true, Tool: &QuestionTool{Name: "github_create_pr", Arguments: json.RawMessage(`{"title":"Fix login"}`)}}}
+	s := Session{Summary: Summary{ID: "s1", Status: statusWaiting}, Messages: []Message{msg}}
+	m.Update(openedMsg{session: s})
+	view := ansi.Strip(m.View())
+	for _, want := range []string{"Humagen asks to run github_create_pr", "Fix login", "y Allow", "n Deny"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("view lacks %q:\n%s", want, view)
+		}
+	}
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	run(t, cmd)
+	if len(f.answers) != 1 || f.answers[0].Action != "approve" {
+		t.Fatalf("answers %+v", f.answers)
+	}
+	if m.input.Value() != "" {
+		t.Fatalf("the y key reached the input: %q", m.input.Value())
+	}
+}
+
+func TestEscStopsRunningWork(t *testing.T) {
+	f := newFakeServer()
+	m := testModel(f)
+	m.Update(openedMsg{session: Session{Summary: Summary{ID: "s1", Status: statusWorking}, Messages: []Message{agentMessage("r1", statusWorking, "")}}})
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	run(t, cmd)
+	if len(f.stopped) != 1 || f.stopped[0] != "s1" {
+		t.Fatalf("stopped %v", f.stopped)
+	}
+}
+
+func TestSlashOpensTheCommandMenu(t *testing.T) {
+	m := testModel(newFakeServer())
+	typeText(m, "/se")
+	if m.menu.kind != menuCommands || len(m.menu.items) != 1 || m.menu.items[0].value != "/sessions" {
+		t.Fatalf("menu %+v", m.menu)
+	}
+}
+
+func TestMentionCompletesAnAgent(t *testing.T) {
+	f := newFakeServer()
+	m := testModel(f)
+	m.Update(run(t, m.load()))
+	typeText(m, "ask @res")
+	if m.menu.kind != menuMention || len(m.menu.items) != 1 {
+		t.Fatalf("menu %+v", m.menu)
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	if got := m.input.Value(); got != "ask @researcher " {
+		t.Fatalf("input %q", got)
+	}
+}
+
+func TestShiftTabSwitchesApprovalsBeforeTheSessionExists(t *testing.T) {
+	f := newFakeServer()
+	m := testModel(f)
+	m.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+	if !m.autoApproval || !strings.Contains(ansi.Strip(m.View()), "approvals: auto") {
+		t.Fatal("shift+tab did not switch the new session to auto approvals")
+	}
+	m.Update(run(t, m.submit("go")))
+	if !f.auto["s1"] {
+		t.Fatal("the new session was not created with auto approvals")
+	}
+}
+
+func TestWelcomeNamesTheServerAndWarnsAboutMemory(t *testing.T) {
+	p := &painter{width: 80}
+	out := ansi.Strip(p.welcome(Target{Context: "local", Address: "http://127.0.0.1:8080", Storage: "memory", Workspace: "Acme"}))
+	for _, want := range []string{"██ ██", "Humagen", "local · 127.0.0.1:8080", "Acme · Memory", "end when the server stops"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("welcome lacks %q:\n%s", want, out)
+		}
+	}
+}

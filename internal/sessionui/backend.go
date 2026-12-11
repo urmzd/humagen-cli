@@ -1,0 +1,201 @@
+// Package sessionui is the Humagen terminal: one session with a workspace's
+// agents, on a local or hosted server.
+//
+// The package draws and reads keys. Everything it shows comes from the server
+// through a Backend, so a session started here is the same session the
+// console shows, stored where the server stores it.
+package sessionui
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+)
+
+// Backend is what the terminal needs from a Humagen server.
+type Backend interface {
+	// Target names the server the terminal talks to.
+	Target() Target
+	// Agents lists the agents the person may talk to.
+	Agents(ctx context.Context) ([]Agent, error)
+	// Hues returns each named agent's hue in degrees, as the console draws it.
+	Hues(ctx context.Context, names ...string) (map[string]float64, error)
+	// Sessions lists the person's recent root sessions, newest first.
+	Sessions(ctx context.Context, limit int) ([]Summary, error)
+	// Create starts a session with its first message. An empty agent lets the
+	// server choose who answers.
+	Create(ctx context.Context, text, agent string) (Session, error)
+	// Open reads a session.
+	Open(ctx context.Context, id string) (Session, error)
+	// Send posts a message to a session.
+	Send(ctx context.Context, id, text, agent string) (Session, error)
+	// Watch streams a session's changes from lastEventID.
+	Watch(ctx context.Context, id, lastEventID string) (Stream, error)
+	// Handoff makes agent the session's answering agent.
+	Handoff(ctx context.Context, id, agent string) (Session, error)
+	// Stop stops the session's runs and its child sessions' runs.
+	Stop(ctx context.Context, id string) error
+	// Answer answers a question a run asked.
+	Answer(ctx context.Context, run, question string, a Answer) error
+	// SetApproval sets who decides tool calls in the session: the person
+	// (false) or the workspace's approval agent (true).
+	SetApproval(ctx context.Context, id string, auto bool) error
+	// ConsoleURL is the console address of a session, or of the workspace
+	// when id is empty.
+	ConsoleURL(id string) string
+}
+
+// Stream is a session's server-sent events.
+type Stream interface {
+	// Next blocks for the next event. It returns io.EOF when the server ends
+	// the stream.
+	Next() (Event, error)
+	Close() error
+}
+
+// Target is the server the terminal talks to.
+type Target struct {
+	// Context is the CLI context name, for example "local".
+	Context string
+	// Address is the server's base URL.
+	Address string
+	// Storage is what the server keeps sessions in: "memory" or "postgres".
+	Storage string
+	// Workspace is the workspace name.
+	Workspace string
+	// Local is true for the server this machine started.
+	Local bool
+}
+
+// Agent is an agent a person may talk to.
+type Agent struct {
+	Name        string
+	Display     string
+	Description string
+	// Coordinator marks the workspace's entry agent, Humagen.
+	Coordinator bool
+}
+
+// Label is the agent's display name, else its name.
+func (a Agent) Label() string {
+	if a.Display != "" {
+		return a.Display
+	}
+	return a.Name
+}
+
+// Summary is one row of the session list.
+type Summary struct {
+	ID           string
+	Agent        string
+	Title        string
+	Status       string
+	UpdatedAt    time.Time
+	WaitingOnYou bool
+}
+
+// Session is a session as the server shows it.
+type Session struct {
+	Summary
+	Messages []Message
+	// Children are the session's child sessions: the agents it brought in.
+	Children []Summary
+	Usage    Usage
+	// AutoApproval is true when the approval agent decides tool calls.
+	AutoApproval bool
+}
+
+// Author is who wrote a message.
+type Author struct {
+	// Kind is "person" or "agent".
+	Kind    string
+	Name    string
+	Display string
+}
+
+// Label is the author's display name, else its name.
+func (a Author) Label() string {
+	if a.Display != "" {
+		return a.Display
+	}
+	return a.Name
+}
+
+// Message is one entry of a session. An agent's message is one run.
+type Message struct {
+	ID     string
+	Author Author
+	// Status is the run's state for an agent message: "running", "waiting",
+	// "done", "failed" or "stopped".
+	Status string
+	Text   string
+	At     time.Time
+	// Run is the run id of an agent message.
+	Run string
+	// Questions are the run's open questions.
+	Questions []Question
+	// Error is why a failed run failed.
+	Error string
+}
+
+// Question is a run waiting on a person: an approval, a choice or a reply.
+type Question struct {
+	ID string
+	// Kind is "approval", "choice" or "reply".
+	Kind    string
+	Agent   string
+	Prompt  string
+	Options []string
+	// Tool is the tool call an approval decides.
+	Tool *QuestionTool
+	// Yours is true when the person may answer it.
+	Yours bool
+}
+
+// QuestionTool is the tool call behind an approval.
+type QuestionTool struct {
+	Name      string
+	Arguments json.RawMessage
+}
+
+// Answer is a person's answer to a question.
+type Answer struct {
+	// Action is "approve", "deny", "choose" or "reply".
+	Action string
+	Choice string
+	Text   string
+}
+
+// Usage is what a session's runs used.
+type Usage struct {
+	InputTokens  int64
+	OutputTokens int64
+	// ContextTokens and ContextWindow describe the latest call's context.
+	ContextTokens int64
+	ContextWindow int64
+	// CostMicroUSD is the cost in millionths of a dollar.
+	CostMicroUSD int64
+}
+
+// Event is one server-sent event of a session stream.
+type Event struct {
+	// Kind is "session" (a snapshot), "session-reset" (a snapshot that
+	// replaces streamed deltas) or "run" (one run event).
+	Kind string
+	// ID is the event id a reconnect resumes from.
+	ID      string
+	Session *Session
+	Run     *RunEvent
+}
+
+// RunEvent is one event of a run in the session or one of its children.
+type RunEvent struct {
+	Run   string
+	Agent string
+	// Session is the session the run belongs to: the watched session or a
+	// child.
+	Session string
+	// Type is the event type, for example "run.delta.text.v1".
+	Type string
+	Data json.RawMessage
+}
