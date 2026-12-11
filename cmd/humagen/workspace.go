@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -182,6 +183,11 @@ func selectedServer(cmd *cobra.Command, autoStart bool) (selection, error) {
 		return selection{}, err
 	}
 	if cfg.Active == "local" && autoStart {
+		interactive := terminalFile(cmd.InOrStdin()) && terminalFile(cmd.OutOrStdout())
+		installer := &updater{client: &http.Client{Timeout: 5 * time.Minute}, goos: runtime.GOOS, goarch: runtime.GOARCH, out: cmd.ErrOrStderr()}
+		if err := ensureServerBinary(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), interactive, installer); err != nil {
+			return selection{}, err
+		}
 		logDir, derr := localLogDirectory()
 		if derr != nil {
 			return selection{}, derr

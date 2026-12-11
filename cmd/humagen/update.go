@@ -33,7 +33,7 @@ func newUpdateCmd() *cobra.Command {
 	var check bool
 	cmd := &cobra.Command{
 		Use:   "update",
-		Short: "Self-update humagen to the latest release",
+		Short: "Update humagen and its local server to the latest release",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			exe, err := os.Executable()
 			if err != nil {
@@ -50,7 +50,11 @@ func newUpdateCmd() *cobra.Command {
 				goarch: runtime.GOARCH,
 				out:    cmd.ErrOrStderr(),
 			}
-			return u.run(cmd.Context(), version, check)
+			if err := u.run(cmd.Context(), version, check); err != nil {
+				return err
+			}
+			// The local server moves with the CLI.
+			return u.updateServer(cmd.Context(), serverReleaseAPI, check)
 		},
 	}
 	cmd.Flags().BoolVar(&check, "check", false, "Only report whether a newer release exists")
