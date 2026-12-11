@@ -113,6 +113,9 @@ echo "Checksum verified."
 
 # Install
 mkdir -p "$INSTALL_DIR"
+# An absolute path, so the PATH entry below does not depend on the directory
+# a shell is in.
+INSTALL_DIR="$(cd "$INSTALL_DIR" && pwd)"
 cp "$TMPDIR_INSTALL/$ASSET_NAME" "$INSTALL_DIR/$BIN"
 chmod +x "$INSTALL_DIR/$BIN"
 
@@ -152,23 +155,36 @@ add_install_dir_to_path() {
   esac
   [ "${HUMAGEN_NO_MODIFY_PATH:-}" = 1 ] && { print_path_hint; return 0; }
 
+  # The directory goes into the profile in single quotes, so nothing in it
+  # runs when the shell starts.
+  local quoted
+  quoted="'$(printf '%s' "$INSTALL_DIR" | sed "s/'/'\\\\''/g")'"
   local profile="" line="" reload=""
   case "$(basename "${SHELL:-}")" in
     zsh)
       profile="${ZDOTDIR:-$HOME}/.zshrc"
-      line="export PATH=\"$INSTALL_DIR:\$PATH\""
+      line="export PATH=$quoted:\"\$PATH\""
       ;;
     bash)
       if [ "$(uname -s)" = Darwin ]; then
+        # A login shell reads only the first of these that exists, so a new
+        # .bash_profile would hide an existing .bash_login or .profile.
         profile="$HOME/.bash_profile"
+        for candidate in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+          if [ -f "$candidate" ]; then
+            profile="$candidate"
+            break
+          fi
+        done
       else
         profile="$HOME/.bashrc"
       fi
-      line="export PATH=\"$INSTALL_DIR:\$PATH\""
+      line="export PATH=$quoted:\"\$PATH\""
       ;;
     fish)
       profile="${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/humagen.fish"
-      line="fish_add_path \"$INSTALL_DIR\""
+      # fish single quotes end at ' and take \\ and \' as escapes.
+      line="fish_add_path '$(printf '%s' "$INSTALL_DIR" | sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g")'"
       ;;
     *)
       print_path_hint
@@ -187,7 +203,7 @@ add_install_dir_to_path() {
   fi
 
   if [ "$(basename "${SHELL:-}")" = fish ]; then
-    reload="fish_add_path \"$INSTALL_DIR\""
+    reload="$line"
   else
     reload="source \"$profile\""
   fi
