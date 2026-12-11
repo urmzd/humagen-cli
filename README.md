@@ -47,10 +47,10 @@ Add your Go binary directory to `PATH` if needed. Use `go env GOBIN`, or `$(go e
 
 ### Release installer for macOS and Linux
 
-The installer verifies each download against the release checksums. It also installs the local server, `humagenctl`. Set `HUMAGEN_SERVER=0` to skip the server.
+Each release ships its own `install.sh`, which verifies each download against the release checksums. It also installs the local server, `humagenctl`. Set `HUMAGEN_SERVER=0` to skip the server.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/urmzd/humagen-cli/main/install.sh | bash
+curl -fsSL https://github.com/urmzd/humagen-cli/releases/latest/download/install.sh | bash
 ```
 
 Run `humagen update` to update `humagen` and `humagenctl` together.

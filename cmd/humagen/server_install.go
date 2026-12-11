@@ -159,7 +159,7 @@ func ensureServerBinary(ctx context.Context, in io.Reader, out io.Writer, intera
 	}
 	dir := serverInstallDir()
 	if !interactive || dir == "" {
-		return fmt.Errorf("humagen starts a local Humagen server, and %s is not installed: run curl -fsSL https://raw.githubusercontent.com/urmzd/humagen/main/install.sh | sh, or connect to a hosted server with humagen context add", serverBinary)
+		return fmt.Errorf("humagen starts a local Humagen server, and %s is not installed: run curl -fsSL https://github.com/urmzd/humagen/releases/latest/download/install.sh | sh, or connect to a hosted server with humagen context add", serverBinary)
 	}
 	fmt.Fprintf(out, "Humagen keeps your sessions on a local server, %s, which is not installed.\nInstall it to %s? [Y/n] ", serverBinary, dir)
 	line, _ := bufio.NewReader(in).ReadString('\n')
