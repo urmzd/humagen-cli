@@ -17,7 +17,7 @@ type mediaInfo struct {
 	size          int64
 	filename      string
 	digest        string
-	locator       string // a URI or saige-artifact:// ref
+	locator       string // a URI or workspace artifact ref
 	unresolved    string
 	transcript    string
 	width, height int
@@ -51,7 +51,7 @@ func mediaOf(p types.Part) mediaInfo {
 }
 
 // label renders the placeholder, such as
-// "[image image/png 1024x768 · 120 KB · chart.png · saige-artifact://9f1c2a…]",
+// "[image image/png 1024x768 · 120 KB · chart.png · humagen-artifact://9f1c2a…]",
 // or "[image/png streaming… 120 KB]" while the bytes arrive.
 func (m mediaInfo) label() string {
 	mt := string(m.mediaType)
@@ -101,8 +101,10 @@ func (m mediaInfo) label() string {
 // shortLocator shortens an artifact ref's digest; other URIs are cut to a
 // readable length.
 func shortLocator(loc string) string {
-	if d, ok := strings.CutPrefix(loc, types.ArtifactScheme); ok {
-		return types.ArtifactScheme + shortDigest(d)
+	for _, scheme := range []string{types.ArtifactScheme, types.LegacyArtifactScheme} {
+		if d, ok := strings.CutPrefix(loc, scheme); ok {
+			return scheme + shortDigest(d)
+		}
 	}
 	return truncateRunes(loc, 60)
 }

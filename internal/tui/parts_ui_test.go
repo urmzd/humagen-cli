@@ -480,6 +480,7 @@ func TestMediaLabel(t *testing.T) {
 				locator: types.ArtifactScheme + strings.Repeat("ab", 32)},
 			"[image image/png 1024x768 · 1.5 MB · a.png · humagen-artifact://abababababab…]",
 		},
+		{mediaInfo{kind: types.KindFile, locator: types.LegacyArtifactScheme + strings.Repeat("a", 64)}, "[file unknown type · saige-artifact://aaaaaaaaaaaa…]"},
 		{mediaInfo{kind: types.KindDocument, mediaType: "application/pdf", size: 900, unresolved: "storage full"}, "[document application/pdf · 900 B · not kept: storage full]"},
 		{mediaInfo{kind: types.KindAudioOut, mediaType: "audio/mp3", duration: 2500 * time.Millisecond, transcript: "hi there"}, "[audio audio/mp3 · 2.5s] hi there"},
 		{mediaInfo{kind: types.KindFile, digest: strings.Repeat("c", 64)}, "[file unknown type · sha256:cccccccccccc…]"},
