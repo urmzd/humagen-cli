@@ -15,8 +15,8 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
-	github.com/urmzd/humagen v0.277.2-0.20261211054453-9a0f46f697e9
-	github.com/urmzd/humagen-sdk v0.79.1-0.20261211054259-5e6816b184e5
+	github.com/urmzd/humagen v0.279.2-0.20261211195523-cbbae8779483
+	github.com/urmzd/humagen-sdk v0.79.1-0.20261211190942-a36222b6c33a
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/term v0.48.0
 )
@@ -94,8 +94,8 @@ require (
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0-rc.2 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect

@@ -39,7 +39,7 @@ func newSessionBackend(ctx context.Context, sel selection) (*sessionBackend, err
 			Local:     sel.name == "local",
 		},
 	}
-	if b.target.Local {
+	if b.target.Local && sel.status.HostWorkdirs {
 		b.workdir = localWorkdir()
 		b.target.Workdir = b.workdir
 	}
@@ -113,7 +113,7 @@ func (b *sessionBackend) Sessions(ctx context.Context, limit int) ([]sessionui.S
 }
 
 func (b *sessionBackend) Create(ctx context.Context, text, agent string) (sessionui.Session, error) {
-	v, err := b.client.CreateSession(ctx, humagenapi.SessionInput{Text: text, Agent: agent})
+	v, err := b.client.CreateSession(ctx, humagenapi.SessionInput{Text: text, Agent: agent, Workdir: b.workdir})
 	return serverSession(v), err
 }
 
