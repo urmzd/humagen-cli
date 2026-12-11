@@ -1,13 +1,19 @@
 <h1 align="center">Humagen CLI</h1>
 <p align="center">
   Work with a Humagen workspace's agents from your terminal, on a local or hosted server.
-  <br><br>
-  <a href="#installation">Install</a>
-  &middot;
-  <a href="https://github.com/urmzd/humagen-cli/issues">Report Bug</a>
-  &middot;
-  <a href="cmd/humagen/README.md">Command Guide</a>
 </p>
+<table align="center">
+  <tr>
+    <td align="center"><a href="#installation"><b>Install</b></a><br><sub>One command</sub></td>
+    <td align="center"><a href="#quick-start"><b>Quick Start</b></a><br><sub>Your first session</sub></td>
+    <td align="center"><a href="cmd/humagen/README.md"><b>Command guide</b></a><br><sub>Every command</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="cmd/humagen-mcp/README.md"><b>MCP guide</b></a><br><sub>Connect a client</sub></td>
+    <td align="center"><a href="#examples"><b>Examples</b></a><br><sub>Sample agents</sub></td>
+    <td align="center"><a href="https://github.com/urmzd/humagen-cli/issues"><b>Report a bug</b></a><br><sub>Open an issue</sub></td>
+  </tr>
+</table>
 
 <p align="center">
   <a href="https://github.com/urmzd/humagen-cli/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub_Actions-2088FF" alt="CI on GitHub Actions"></a>
@@ -33,25 +39,13 @@
 
 ## Installation
 
-### From source
-
-Use [Go 1.27.4 or later](https://go.dev/dl/), Make, and an authenticated [GitHub CLI](https://cli.github.com/).
-
-```sh
-gh repo clone urmzd/humagen-cli
-cd humagen-cli
-make install
-```
-
-Add your Go binary directory to `PATH` if needed. Use `go env GOBIN`, or `$(go env GOPATH)/bin` if `GOBIN` is empty.
-
-### Release installer for macOS and Linux
-
-Each release ships its own `install.sh`, which verifies each download against the release checksums. It also installs the local server, `humagenctl`. Set `HUMAGEN_SERVER=0` to skip the server.
-
 ```bash
 curl -fsSL https://github.com/urmzd/humagen-cli/releases/latest/download/install.sh | bash
 ```
+
+The script installs `humagen` and the local server, `humagenctl`. It verifies each download against the release checksums. It also adds the install directory to your `PATH`. Set `HUMAGEN_NO_MODIFY_PATH=1` to skip the `PATH` change. Set `HUMAGEN_SERVER=0` to skip the server.
+
+Then open a new terminal, or run the command the installer prints, and run `humagen`.
 
 Run `humagen update` to update `humagen` and `humagenctl` together.
 
@@ -94,6 +88,18 @@ Run `humagen --help` for direct commands. See the [MCP guide](cmd/humagen-mcp/RE
 ## Development
 
 Run `make check` to format-check, vet, race-test, and build both binaries.
+
+### From source
+
+Use [Go 1.27.4 or later](https://go.dev/dl/), Make, and an authenticated [GitHub CLI](https://cli.github.com/).
+
+```sh
+gh repo clone urmzd/humagen-cli
+cd humagen-cli
+make install
+```
+
+Add your Go binary directory to `PATH` if needed. Use `go env GOBIN`, or `$(go env GOPATH)/bin` if `GOBIN` is empty.
 
 ## Documentation
 
