@@ -8,6 +8,7 @@
 #   INSTALL_DIR  destination directory (default: $HOME/.local/bin)
 #   DRY_RUN=1    print the asset that would be installed, then exit
 #   HUMAGEN_SERVER=0  skip the local server, humagenctl
+#   HUMAGEN_NO_MODIFY_PATH=1  do not add INSTALL_DIR to PATH in your shell profile
 set -euo pipefail
 
 REPO="urmzd/humagen-cli"
@@ -130,15 +131,68 @@ if [ "$BIN" = humagen ] && [ "${HUMAGEN_SERVER:-1}" != 0 ] && ! command -v humag
   fi
 fi
 
-# Check PATH
-case ":$PATH:" in
-  *":$INSTALL_DIR:"*) ;;
-  *)
-    echo ""
-    echo "WARNING: $INSTALL_DIR is not in your PATH."
-    echo "Add it by appending this line to your shell profile (~/.bashrc, ~/.zshrc, etc.):"
-    echo ""
-    echo "  export PATH=\"$INSTALL_DIR:\$PATH\""
-    echo ""
-    ;;
-esac
+# Put INSTALL_DIR on PATH. Do nothing when it is already there or when
+# HUMAGEN_NO_MODIFY_PATH=1. Otherwise append one marked block to the profile of
+# the current shell, once. Print the manual line when the shell is unknown or
+# the profile cannot be written.
+PATH_MARKER="# added by the humagen installer"
+
+print_path_hint() {
+  echo ""
+  echo "$INSTALL_DIR is not in your PATH."
+  echo "Add it by appending this line to your shell profile:"
+  echo ""
+  echo "  export PATH=\"$INSTALL_DIR:\$PATH\""
+  echo ""
+}
+
+add_install_dir_to_path() {
+  case ":$PATH:" in
+    *":$INSTALL_DIR:"*) return 0 ;;
+  esac
+  [ "${HUMAGEN_NO_MODIFY_PATH:-}" = 1 ] && { print_path_hint; return 0; }
+
+  local profile="" line="" reload=""
+  case "$(basename "${SHELL:-}")" in
+    zsh)
+      profile="${ZDOTDIR:-$HOME}/.zshrc"
+      line="export PATH=\"$INSTALL_DIR:\$PATH\""
+      ;;
+    bash)
+      if [ "$(uname -s)" = Darwin ]; then
+        profile="$HOME/.bash_profile"
+      else
+        profile="$HOME/.bashrc"
+      fi
+      line="export PATH=\"$INSTALL_DIR:\$PATH\""
+      ;;
+    fish)
+      profile="${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/humagen.fish"
+      line="fish_add_path \"$INSTALL_DIR\""
+      ;;
+    *)
+      print_path_hint
+      return 0
+      ;;
+  esac
+
+  if [ -f "$profile" ] && grep -qF "$PATH_MARKER" "$profile" 2>/dev/null; then
+    echo "$profile already adds $INSTALL_DIR to PATH."
+  elif ! { mkdir -p "$(dirname "$profile")" \
+      && printf '\n%s\n%s\n' "$PATH_MARKER" "$line" >>"$profile"; } 2>/dev/null; then
+    print_path_hint
+    return 0
+  else
+    echo "Added $INSTALL_DIR to PATH in $profile."
+  fi
+
+  if [ "$(basename "${SHELL:-}")" = fish ]; then
+    reload="fish_add_path \"$INSTALL_DIR\""
+  else
+    reload="source \"$profile\""
+  fi
+  echo "Use it in this shell now: $reload"
+}
+# end PATH helpers
+
+add_install_dir_to_path
