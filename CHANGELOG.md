@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.3.1 -->
+## 0.3.1 (2026-12-11)
+
+### Bug Fixes
+
+- **update**: use the newest release that has this platform's files, in update and install.sh (#17) ([eb36ecc](https://github.com/urmzd/humagen-cli/commit/eb36eccacd35c209451153c17b7d5ab9c01e3db7))
+
+[Full Changelog](https://github.com/urmzd/humagen-cli/compare/v0.3.0...v0.3.1)
+
+
 <!-- sr:release 0.3.0 -->
 ## 0.3.0 (2026-12-11)
 
