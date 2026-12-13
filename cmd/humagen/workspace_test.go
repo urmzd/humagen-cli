@@ -63,7 +63,7 @@ func TestAHostedContextBehindSignInOpensItsWorkspace(t *testing.T) {
 	t.Setenv("HUMAGEN_HOME", t.TempDir())
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/readyz", "/api/settings":
+		case "/readyz", "/api/v1/settings", "/api/v1/me":
 			http.Redirect(w, r, "https://idp.example/login", http.StatusFound)
 		default:
 			http.NotFound(w, r)
@@ -91,8 +91,10 @@ func TestSuiteRunAcceptsGlobalFlags(t *testing.T) {
 		switch r.URL.Path {
 		case "/readyz":
 			_, _ = fmt.Fprint(w, `{"status":"ready","checks":[]}`)
-		case "/api/evals/smoke/run":
+		case "/api/v1/evals/smoke/run":
 			_, _ = fmt.Fprint(w, `{"id":"run-1"}`)
+		case "/api/v1/me":
+			w.WriteHeader(http.StatusUnauthorized)
 		default:
 			http.NotFound(w, r)
 		}
@@ -111,7 +113,7 @@ func TestSuiteRunRefusesLocalFlags(t *testing.T) {
 		switch r.URL.Path {
 		case "/readyz":
 			_, _ = fmt.Fprint(w, `{"status":"ready","checks":[]}`)
-		case "/api/evals/smoke/run":
+		case "/api/v1/evals/smoke/run":
 			runs.Add(1)
 			_, _ = fmt.Fprint(w, `{"id":"run-1"}`)
 		default:
@@ -146,7 +148,7 @@ func suiteServer(t *testing.T, readyz func(http.ResponseWriter, *http.Request), 
 				return
 			}
 			_, _ = fmt.Fprint(w, `{"status":"ready","checks":[]}`)
-		case "/api/evals/smoke/run":
+		case "/api/v1/evals/smoke/run":
 			runs.Add(1)
 			if suiteRun != nil {
 				suiteRun(w, r)
@@ -154,7 +156,7 @@ func suiteServer(t *testing.T, readyz func(http.ResponseWriter, *http.Request), 
 			}
 			w.WriteHeader(http.StatusAccepted)
 			_, _ = fmt.Fprint(w, `{"id":"run-1","suite":"smoke","subject":"assistant","status":"running"}`)
-		case "/api/settings":
+		case "/api/v1/settings", "/api/v1/me":
 			w.WriteHeader(http.StatusUnauthorized)
 		default:
 			http.NotFound(w, r)
@@ -273,6 +275,25 @@ func TestAnUnsetTokenVariableIsNamed(t *testing.T) {
 	// Opening the workspace makes no authenticated call.
 	if out, err := runRoot(t); err != nil || strings.Contains(out, warning) {
 		t.Fatalf("open: %v\n%s", err, out)
+	}
+}
+
+func TestARefusedTokenNamesItsVariableAndTheProblemDetail(t *testing.T) {
+	t.Setenv("HUMAGEN_HOME", t.TempDir())
+	srv, _ := suiteServer(t, nil, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = fmt.Fprint(w, `{"status":403,"code":"permission_denied","detail":"You may not run suites.","error":"forbidden"}`)
+	})
+	t.Setenv("TEAM_TOK", "token")
+	for _, args := range [][]string{{"context", "add", "team", srv.URL, "--token-env", "TEAM_TOK"}, {"context", "use", "team"}} {
+		if out, err := runRoot(t, args...); err != nil {
+			t.Fatal(args, out, err)
+		}
+	}
+	_, err := runRoot(t, "evals", "run", "smoke")
+	if err == nil || !strings.Contains(err.Error(), "refused the token in TEAM_TOK") || !strings.Contains(err.Error(), "403 Forbidden: You may not run suites.") {
+		t.Fatalf("got %v", err)
 	}
 }
 
