@@ -81,6 +81,7 @@ Sessions live in the server's storage. The terminal shows it on the status line.
 `humagen` needs Humagen server **v0.293.0** or newer. That release serves the API under `/api/v1`. `humagen` refuses an older server and names its address.
 
 - For the local server, run `humagen update`, then `humagen server stop`. The next start uses the new server.
+- For a local server that you run yourself, for example in Docker, upgrade and restart it.
 - For a hosted server, ask its admin to upgrade it.
 
 ## Examples

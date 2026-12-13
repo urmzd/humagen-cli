@@ -272,7 +272,8 @@ func TestAnUnsetTokenVariableIsNamed(t *testing.T) {
 			t.Fatalf("%v: %v\n%s", args, err, out)
 		}
 	}
-	// Opening the workspace makes no authenticated call.
+	// Opening the workspace does not warn: its one API call, the API v1
+	// check, goes out without a token and passes.
 	if out, err := runRoot(t); err != nil || strings.Contains(out, warning) {
 		t.Fatalf("open: %v\n%s", err, out)
 	}

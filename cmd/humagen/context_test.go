@@ -23,10 +23,10 @@ func TestRemoteContextAndOfflineHelp(t *testing.T) {
 			return
 		}
 		if r.URL.Path == "/api/v1/me" {
-			if r.Header.Get("Authorization") != "" {
-				t.Error("the API v1 probe sent a credential")
+			if r.Header.Get("Authorization") != "Bearer test-token" {
+				t.Error("the API v1 check did not send the context's token")
 			}
-			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = fmt.Fprint(w, `{}`)
 			return
 		}
 		if r.URL.Path == "/api/v1/evals/smoke/run" && r.Method == http.MethodPost && r.Header.Get("Authorization") == "Bearer test-token" {
