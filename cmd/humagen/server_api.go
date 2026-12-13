@@ -54,10 +54,19 @@ func requireAPIv1(ctx context.Context, sel selection) error {
 }
 
 // noAPIv1 tells a person how to reach a server that does not serve API v1:
-// update the local one, or ask the admin of a hosted one to upgrade it.
+// update the local one, or ask the admin of a hosted one to upgrade it. A
+// hosted context that sent no token may have met a front door that hides
+// the API from callers without one, so the message names that cause too.
 func noAPIv1(sel selection) error {
 	if sel.name == "local" {
 		return fmt.Errorf("the local server at %s does not serve API v1 (Humagen server %s or newer), which this humagen needs; run humagen update, then humagen server stop, or upgrade and restart the server you run at %s", sel.target.URL, minServerVersion, sel.target.URL)
 	}
-	return fmt.Errorf("%s does not serve API v1 (Humagen server %s or newer), which this humagen needs; ask its admin to upgrade it", sel.label(), minServerVersion)
+	hint := ""
+	switch {
+	case sel.tokenUnset():
+		hint = fmt.Sprintf(" (or set %s: the server may need a token)", sel.target.TokenEnv)
+	case sel.target.TokenEnv == "":
+		hint = " (or save the context with --token-env: the server may need a token)"
+	}
+	return fmt.Errorf("%s does not serve API v1 (Humagen server %s or newer), which this humagen needs; ask its admin to upgrade it%s", sel.label(), minServerVersion, hint)
 }

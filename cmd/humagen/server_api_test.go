@@ -122,10 +122,13 @@ func useContext(t *testing.T, address string, extra ...string) {
 }
 
 // hostedRefusal is the message for a hosted server at address that does not
-// serve API v1.
+// serve API v1, to a context with a token.
 func hostedRefusal(address string) string {
 	return "team (" + address + ") does not serve API v1 (Humagen server v0.293.0 or newer), which this humagen needs; ask its admin to upgrade it"
 }
+
+// noTokenHint ends the refusal to a context saved without a token variable.
+const noTokenHint = " (or save the context with --token-env: the server may need a token)"
 
 func TestAHostedServerBeforeAPIv1IsRefused(t *testing.T) {
 	problem := func(w http.ResponseWriter, _ *http.Request) {
@@ -144,7 +147,7 @@ func TestAHostedServerBeforeAPIv1IsRefused(t *testing.T) {
 			t.Setenv("HUMAGEN_HOME", t.TempDir())
 			srv := newVersionedServer(t, false, tt.notFound)
 			useContext(t, srv.URL)
-			want := hostedRefusal(srv.URL)
+			want := hostedRefusal(srv.URL) + noTokenHint
 			for _, args := range [][]string{{"server", "status"}, {"configure", "--show"}, {"evals", "run", "smoke"}} {
 				if _, err := runRoot(t, args...); err == nil || err.Error() != want {
 					t.Fatalf("%v: got %v\nwant %s", args, err, want)
@@ -245,6 +248,25 @@ func TestAnOldServerBehindASignInProxyIsRefused(t *testing.T) {
 	want := hostedRefusal(srv.URL)
 	if _, err := runRoot(t, "server", "status"); err == nil || err.Error() != want {
 		t.Fatalf("got %v\nwant %s", err, want)
+	}
+}
+
+// A context whose token variable is unset sends no token, so a front door
+// that hides the API from callers without one looks like an old server. The
+// refusal names the unset variable as the other cause.
+func TestARefusalToAContextWithoutATokenNamesTheToken(t *testing.T) {
+	t.Setenv("HUMAGEN_HOME", t.TempDir())
+	t.Setenv("TEAM_TOK", "")
+	srv := newDoorServer(t, true, hideAPI, nil)
+	useContext(t, srv.URL, "--token-env", "TEAM_TOK")
+	want := hostedRefusal(srv.URL) + " (or set TEAM_TOK: the server may need a token)"
+	if _, err := runRoot(t, "server", "status"); err == nil || err.Error() != want {
+		t.Fatalf("got %v\nwant %s", err, want)
+	}
+	// With the token set, the same server passes.
+	t.Setenv("TEAM_TOK", doorToken)
+	if out, err := runRoot(t, "server", "status"); err != nil || !strings.Contains(out, "Workspace   Example") {
+		t.Fatalf("with the token: %v\n%s", err, out)
 	}
 }
 
