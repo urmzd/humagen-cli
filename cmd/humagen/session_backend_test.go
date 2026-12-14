@@ -30,12 +30,12 @@ func TestCreateSessionSendsWorkdirOnlyToACapableLocalServer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				if r.Method == http.MethodGet && r.URL.Path == "/api/settings" {
+				if r.Method == http.MethodGet && r.URL.Path == "/api/v1/settings" {
 					_, _ = io.WriteString(w, `{"workspace_name":"example"}`)
 					return
 				}
-				if r.Method != http.MethodPost || r.URL.Path != "/api/sessions" {
-					t.Errorf("request = %s %s, want POST /api/sessions", r.Method, r.URL.Path)
+				if r.Method != http.MethodPost || r.URL.Path != "/api/v1/sessions" {
+					t.Errorf("request = %s %s, want POST /api/v1/sessions", r.Method, r.URL.Path)
 					http.NotFound(w, r)
 					return
 				}

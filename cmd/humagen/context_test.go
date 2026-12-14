@@ -22,11 +22,18 @@ func TestRemoteContextAndOfflineHelp(t *testing.T) {
 			_, _ = fmt.Fprint(w, `{"status":"ready","checks":[]}`)
 			return
 		}
-		if r.URL.Path == "/api/evals/smoke/run" && r.Method == http.MethodPost && r.Header.Get("Authorization") == "Bearer test-token" {
+		if r.URL.Path == "/api/v1/me" {
+			if r.Header.Get("Authorization") != "Bearer test-token" {
+				t.Error("the API v1 check did not send the context's token")
+			}
+			_, _ = fmt.Fprint(w, `{}`)
+			return
+		}
+		if r.URL.Path == "/api/v1/evals/smoke/run" && r.Method == http.MethodPost && r.Header.Get("Authorization") == "Bearer test-token" {
 			_, _ = fmt.Fprint(w, `{"id":"run-1"}`)
 			return
 		}
-		if r.URL.Path == "/api/settings" {
+		if r.URL.Path == "/api/v1/settings" {
 			settingsCalls++
 			if r.Header.Get("Authorization") != "Bearer test-token" {
 				t.Error("wrong credential")

@@ -76,6 +76,14 @@ Context files store token environment variable names. When that variable is unse
 The default local address is `http://127.0.0.1:8080`. Set `HUMAGEN_LOCAL_URL` to use another port, with a loopback IP and an explicit port, such as `http://127.0.0.1:9000`. A host name such as `localhost` is refused. If another service already uses port 8080, `humagen` reports it and asks you to choose another port.
 Sessions live in the server's storage. The terminal shows it on the status line. Memory storage lasts until the server stops; configure PostgreSQL on the server to keep sessions across restarts.
 
+### Server version
+
+`humagen` needs Humagen server **v0.293.0** or newer. That release serves the API under `/api/v1`. `humagen` refuses an older server and names its address.
+
+- For the local server, run `humagen update`, then `humagen server stop`. The next start uses the new server.
+- For a local server that you run yourself, for example in Docker, upgrade and restart it.
+- For a hosted server, ask its admin to upgrade it.
+
 ## Examples
 
 - [Review harness](examples/agents/review.humagen.yml) defines the entry point and delegates to a repository steward.

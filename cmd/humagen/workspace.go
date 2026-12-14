@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -102,15 +101,18 @@ func warnUnsetToken(cmd *cobra.Command, s selection) {
 	}
 }
 
-// forbiddenReply matches an authenticated call the server refused with 403.
-// The SDK reports redirects and 401 as ErrSignInRequired, and keeps 403 a
-// plain error because the caller may be signed in without the permission.
-var forbiddenReply = regexp.MustCompile(`^server returned 403\b`)
+// forbidden reports an authenticated call the server refused with 403. The
+// client reports redirects and 401 as ErrSignInRequired, and keeps 403 a
+// *StatusError because the caller may be signed in without the permission.
+func forbidden(err error) bool {
+	var status *humagenapi.StatusError
+	return errors.As(err, &status) && status.Code == http.StatusForbidden
+}
 
 // authError explains an authenticated call that the server refused for want
 // of sign-in or a token, naming an unset token variable.
 func authError(s selection, err error) error {
-	if err == nil || (!errors.Is(err, humagenapi.ErrSignInRequired) && !forbiddenReply.MatchString(err.Error())) {
+	if err == nil || (!errors.Is(err, humagenapi.ErrSignInRequired) && !forbidden(err)) {
 		return err
 	}
 	switch {
@@ -228,12 +230,14 @@ func serverFor(cmd *cobra.Command, cfg contextConfig, name string, autoStart, qu
 	} else {
 		sel.status, err = sel.client.Status(cmd.Context())
 	}
-	if errors.Is(err, humagenapi.ErrSignInRequired) {
+	switch {
+	case errors.Is(err, humagenapi.ErrSignInRequired):
 		sel.status = humagenapi.Status{Status: signInStatus}
-		return sel, nil
-	}
-	if err != nil {
+	case err != nil:
 		return selection{}, serverError(sel.name, sel.target, err)
+	}
+	if err := requireAPIv1(cmd.Context(), sel); err != nil {
+		return selection{}, err
 	}
 	return sel, nil
 }
