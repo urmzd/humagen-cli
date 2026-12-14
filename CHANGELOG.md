@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.4.0 -->
+## 0.4.0 (2026-12-14)
+
+### Features
+
+- **client**: use the server's API v1 (#19) ([b3a2f5f](https://github.com/urmzd/humagen-cli/commit/b3a2f5fa0116d5d95abdd9baf9dd4a851021bce4))
+
+[Full Changelog](https://github.com/urmzd/humagen-cli/compare/v0.3.2...v0.4.0)
+
+
 <!-- sr:release 0.3.2 -->
 ## 0.3.2 (2026-12-11)
 
