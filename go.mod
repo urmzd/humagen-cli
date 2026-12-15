@@ -16,7 +16,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
 	github.com/urmzd/humagen v0.293.1
-	github.com/urmzd/humagen-sdk v0.80.1-0.20261211221339-177810b82666
+	github.com/urmzd/humagen-sdk v0.81.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/term v0.48.0
 )
