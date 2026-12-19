@@ -11,7 +11,7 @@ require (
 	github.com/coder/acp-go-sdk v0.20.0
 	github.com/gofrs/flock v0.12.1
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/lucasb-eyer/go-colorful v1.3.0
+	github.com/lucasb-eyer/go-colorful v1.4.1
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
