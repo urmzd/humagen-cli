@@ -18,7 +18,7 @@ require (
 	github.com/urmzd/humagen v0.311.6
 	github.com/urmzd/humagen-sdk v0.87.0
 	go.yaml.in/yaml/v3 v3.0.6
-	golang.org/x/term v0.48.0
+	golang.org/x/term v0.49.0
 )
 
 require (
