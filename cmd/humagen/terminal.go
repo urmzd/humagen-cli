@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 
@@ -52,6 +53,10 @@ func openTerminal(cmd *cobra.Command, args []string) error {
 		Resume:   resume,
 		Continue: cont,
 		Agent:    agent,
+		Harness:  userSettings.Harness.ui(),
+		SaveHarness: func(h sessionui.Harness) error {
+			return saveHarness(humagenHome(os.Getenv), h)
+		},
 		Prompt:   strings.Join(args, " "),
 		OpenURL:  openWorkspaceURL,
 		Input:    cmd.InOrStdin(),

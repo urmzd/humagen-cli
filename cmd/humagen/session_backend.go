@@ -39,11 +39,35 @@ func newSessionBackend(ctx context.Context, sel selection) (*sessionBackend, err
 			Local:     sel.name == "local",
 		},
 	}
+	// A server that does not say whether it is ready is taken to be.
+	if me, err := sel.client.Me(ctx); err == nil && !me.Ready.OK {
+		b.target.NotReady = notReadyWords(me.Ready.Cause, b.target.Local)
+	}
 	if b.target.Local && sel.status.HostWorkdirs {
 		b.workdir = localWorkdir()
 		b.target.Workdir = b.workdir
 	}
 	return b, nil
+}
+
+// notReadyWords says why agents cannot answer, by the server's cause, and
+// what the person can do about it.
+func notReadyWords(cause string, local bool) string {
+	switch cause {
+	case "no_provider":
+		if local {
+			return "No model yet. Set ANTHROPIC_API_KEY, OPENAI_API_KEY or GOOGLE_API_KEY, run humagen server stop, then humagen. Or add a key with /config, Model."
+		}
+		return "This workspace has no model yet. An admin can add one with /config, Model."
+	case "key_unreadable":
+		return "The model's key cannot be read. Check it with /config, Model."
+	case "sandbox_down":
+		if local {
+			return "Agents answer, but their tools are off until Docker runs."
+		}
+		return "Agents answer, but this server's tools are off."
+	}
+	return ""
 }
 
 // localWorkdir is the current directory, which a local server's agents work
@@ -70,8 +94,12 @@ func localWorkdir() string {
 func (b *sessionBackend) Target() sessionui.Target { return b.target }
 
 // Platform roles take no work from people, so the terminal does not offer
-// them as agents to talk to.
-var platformJobs = map[string]bool{"approval": true, "housekeeper": true, "skill_runner": true}
+// them as agents to talk to. Servers name them by job or, since jobs became
+// coordinator and specialist, by the agent's own name.
+var (
+	platformJobs   = map[string]bool{"approval": true, "housekeeper": true, "skill_runner": true}
+	platformAgents = map[string]bool{"approver": true, "housekeeper": true, "skill-runner": true}
+)
 
 func (b *sessionBackend) Agents(ctx context.Context) ([]sessionui.Agent, error) {
 	agents, err := b.client.Agents(ctx)
@@ -80,14 +108,18 @@ func (b *sessionBackend) Agents(ctx context.Context) ([]sessionui.Agent, error) 
 	}
 	out := make([]sessionui.Agent, 0, len(agents))
 	for _, a := range agents {
-		if platformJobs[a.Job] {
+		if platformJobs[a.Job] || (a.Builtin && platformAgents[a.Spec.Name]) {
 			continue
 		}
 		display := ""
 		if a.Look != nil {
 			display = a.Look.DisplayName
 		}
-		out = append(out, sessionui.Agent{Name: a.Spec.Name, Display: display, Description: a.Spec.Description, Coordinator: a.Job == "coordinator"})
+		model := a.Spec.Model
+		if a.Spec.Provider != "" && model != "" {
+			model = a.Spec.Provider + "/" + model
+		}
+		out = append(out, sessionui.Agent{Model: model, Name: a.Spec.Name, Display: display, Description: a.Spec.Description, Coordinator: a.Job == "coordinator"})
 	}
 	return out, nil
 }
@@ -112,8 +144,12 @@ func (b *sessionBackend) Sessions(ctx context.Context, limit int) ([]sessionui.S
 	return out, nil
 }
 
-func (b *sessionBackend) Create(ctx context.Context, text, agent string) (sessionui.Session, error) {
-	v, err := b.client.CreateSession(ctx, humagenapi.SessionInput{Text: text, Agent: agent, Workdir: b.workdir})
+func (b *sessionBackend) Create(ctx context.Context, n sessionui.NewSession) (sessionui.Session, error) {
+	in := humagenapi.SessionInput{Text: n.Text, Agent: n.Agent, Workdir: b.workdir}
+	if n.NoFolder {
+		in.Workdir = ""
+	}
+	v, err := b.client.CreateSession(ctx, in)
 	return serverSession(v), err
 }
 
@@ -124,11 +160,6 @@ func (b *sessionBackend) Open(ctx context.Context, id string) (sessionui.Session
 
 func (b *sessionBackend) Send(ctx context.Context, id, text, agent string) (sessionui.Session, error) {
 	v, err := b.client.Send(ctx, id, humagenapi.MessageInput{Text: text, Agent: agent})
-	return serverSession(v), err
-}
-
-func (b *sessionBackend) Handoff(ctx context.Context, id, agent string) (sessionui.Session, error) {
-	v, err := b.client.Handoff(ctx, id, agent)
 	return serverSession(v), err
 }
 
@@ -154,6 +185,8 @@ func (b *sessionBackend) ConsoleURL(id string) string {
 	}
 	return b.base + "/sessions/" + id
 }
+
+func (b *sessionBackend) ConsolePage(path string) string { return b.base + path }
 
 func (b *sessionBackend) Watch(ctx context.Context, id, lastEventID string) (sessionui.Stream, error) {
 	s, err := b.client.Watch(ctx, id, lastEventID)

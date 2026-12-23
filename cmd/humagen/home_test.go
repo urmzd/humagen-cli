@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/urmzd/humagen-cli/internal/sessionui"
 )
 
 func TestHumagenHome(t *testing.T) {
@@ -307,6 +309,52 @@ func TestMoveLegacyFilesPreservesRelativeLinks(t *testing.T) {
 		}
 		if !strings.Contains(notice.String(), from) || !strings.Contains(notice.String(), to) {
 			t.Fatalf("missing link guidance: %q", notice.String())
+		}
+	}
+}
+
+func TestSaveHarnessKeepsEveryOtherSetting(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, settingsFile)
+	if err := os.WriteFile(path, []byte(`{"local_url":"http://127.0.0.1:9","later":{"a":1}}`), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	want := sessionui.Harness{Agent: "scout", AutoApproval: true, NoFolder: true, OpenWork: true}
+	if err := saveHarness(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := loadSettings(dir)
+	if s.Harness.ui() != want {
+		t.Fatalf("harness %+v", s.Harness)
+	}
+	raw, _ := os.ReadFile(path)
+	if !strings.Contains(string(raw), `"local_url": "http://127.0.0.1:9"`) || !strings.Contains(string(raw), `"later"`) {
+		t.Fatalf("lost a setting: %s", raw)
+	}
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o640 {
+		t.Fatalf("mode %v", info.Mode())
+	}
+	// Defaults leave no key behind.
+	if err := saveHarness(dir, sessionui.Harness{}); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ = os.ReadFile(path); strings.Contains(string(raw), "harness") {
+		t.Fatalf("defaults were written: %s", raw)
+	}
+}
+
+func TestSaveHarnessLeavesABrokenFileAlone(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, settingsFile)
+	for _, broken := range []string{`{"context":`, `[]`, `null`} {
+		if err := os.WriteFile(path, []byte(broken), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := saveHarness(dir, sessionui.Harness{NoFolder: true}); err == nil {
+			t.Errorf("%s: replaced a file it could not read", broken)
+		}
+		if raw, _ := os.ReadFile(path); string(raw) != broken {
+			t.Errorf("%s became %s", broken, raw)
 		}
 	}
 }

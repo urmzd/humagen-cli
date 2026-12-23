@@ -10,15 +10,6 @@ Hide
 Type "export PATH=$(dirname $HUMAGEN_CLI_BINARY):/usr/bin:/bin HUMAGEN_CLI_HOME=$(mktemp -d) PS1='$ '; clear"
 Enter
 Sleep 500ms
-Show
-Type "humagen"
-Enter
-Sleep 2000ms
-Screenshot "showcase/terminal/first-run-wide.png"
-Type "n"
-Enter
-Sleep 800ms
-Hide
 Type "export HUMAGEN_CLI_HOME=$HUMAGEN_TAPE_HOME; clear"
 Enter
 Sleep 300ms

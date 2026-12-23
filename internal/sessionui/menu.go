@@ -16,8 +16,9 @@ type command struct {
 var commands = []command{
 	{"/new", "Start a new session"},
 	{"/sessions", "Resume a session"},
-	{"/agents", "Choose who answers"},
-	{"/approvals", "Switch between asking you and the approval agent"},
+	{"/agents", "See the subagents, and ask for one"},
+	{"/config", "Define the harness: main agent, model, approvals, folder"},
+	{"/approvals", "Switch who decides tool calls: you or the approval agent"},
 	{"/context", "Switch to another server: local or hosted"},
 	{"/stop", "Stop the session's work"},
 	{"/web", "Open this session in the console"},
@@ -34,8 +35,12 @@ const (
 	menuCommands
 	// menuMention completes an @agent mention in the input.
 	menuMention
-	// menuAgents picks who answers.
+	// menuAgents picks a subagent to ask for.
 	menuAgents
+	// menuLead picks the main agent of new sessions.
+	menuLead
+	// menuConfig lists the parts of the harness.
+	menuConfig
 	// menuSessions picks a session to resume.
 	menuSessions
 	// menuContexts picks a server.

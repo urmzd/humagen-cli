@@ -2,7 +2,6 @@ package main
 
 import (
 	"archive/tar"
-	"bufio"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -145,9 +144,11 @@ func writable(dir string) bool {
 
 // ensureServerBinary makes humagenctl available before humagen starts the
 // local server. When it is missing and a person is at the terminal, humagen
-// asks once and installs it; the install directory joins this process's
-// PATH so the start that follows finds it.
-func ensureServerBinary(ctx context.Context, in io.Reader, out io.Writer, interactive bool, u *updater) error {
+// says where it installs it and does, checked against the release's
+// checksums; the install directory joins this process's PATH so the start
+// that follows finds it. A script is told how instead: it did not ask for a
+// download.
+func ensureServerBinary(ctx context.Context, out io.Writer, interactive bool, u *updater) error {
 	if _, err := exec.LookPath(serverBinary); err == nil {
 		return nil
 	}
@@ -155,11 +156,7 @@ func ensureServerBinary(ctx context.Context, in io.Reader, out io.Writer, intera
 	if !interactive || dir == "" {
 		return fmt.Errorf("humagen starts a local Humagen server, and %s is not installed: run curl -fsSL https://raw.githubusercontent.com/urmzd/humagen/main/install.sh | sh, or connect to a hosted server with humagen context add", serverBinary)
 	}
-	fmt.Fprintf(out, "Humagen keeps your sessions on a local server, %s, which is not installed.\nInstall it to %s? [Y/n] ", serverBinary, dir)
-	line, _ := bufio.NewReader(in).ReadString('\n')
-	if answer := strings.ToLower(strings.TrimSpace(line)); answer != "" && answer != "y" && answer != "yes" {
-		return errors.New("the local server is not installed; connect to a hosted server with humagen context add")
-	}
+	fmt.Fprintf(out, "Installing the local server, %s, to %s\n", serverBinary, dir)
 	tag, err := u.installServer(ctx, serverReleaseAPI, dir)
 	if err != nil {
 		return err

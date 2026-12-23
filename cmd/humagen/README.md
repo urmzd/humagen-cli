@@ -37,12 +37,12 @@ A bare `humagen` works on the server, so it exits with status 2 when given a fla
 
 | File | What it holds |
 | --- | --- |
-| `settings.json` | Your defaults for every command. You write it. |
+| `settings.json` | Your defaults for every command. You write it, and `/config` writes its `harness` key. |
 | `contexts.json` | Saved servers. `humagen context` writes it. |
 | `catalog.json` | Your layer of the model catalog. |
 | `agents/` | Your agent definitions. |
 | `sessions/` | Sessions saved by `humagen agent run --session`. |
-| `humagen.yaml` | The local server's configuration. Its setup questions write it. |
+| `humagen.yaml` | The local server's configuration, if you want one. `humagenctl setup` writes it. |
 
 ```json
 {
@@ -64,6 +64,7 @@ A bare `humagen` works on the server, so it exits with status 2 when given a fla
 | `rag_db` | `--rag-db` | `HUMAGEN_RAG_DB` |
 | `kg_db` | `--kg-db` | `HUMAGEN_KG_DB` |
 | `local_url` | | `HUMAGEN_LOCAL_URL` |
+| `harness` | `--agent`, for `harness.agent` | |
 
 A flag wins over its environment variable, and the variable wins over `settings.json`. `preset`, `model` and `provider` are one choice: when a flag or a variable sets any of them, the file sets none of them. `embed_provider` and `embed_model` work the same way. For example, `--model claude-sonnet-5-5` ignores a saved `preset`. Set either `preset` or `model` in the file, not both, because a preset wins over a model.
 
@@ -86,19 +87,53 @@ humagen -r th-123                # open a session by ID
 humagen --context team           # use the team server for this run only
 ```
 
-On the local server, agents work in your current directory, like a coding terminal: they read and change its files, and their tool approvals still apply. The welcome panel and the status line name the directory. A hosted server never sees your files: its agents work in its own sandbox. From the root or your home directory, `humagen` hands no directory to the agents.
+### First run
 
-The terminal shows the session as the server stores it, so the console shows the same session. Finished messages go to your terminal's scrollback. The running answer streams below them with its tool calls. Each agent the session brings in gets one row while it works.
+`humagen` asks no setup questions. When the local server is missing, `humagen` installs `humagenctl`, checks it against the release's checksums, and starts it. The server takes its defaults from your environment:
+
+| Found | Used for |
+| --- | --- |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY` | The model. |
+| `HUMAGEN_POSTGRES_URL` | Storage. Without it, sessions end when the server stops. |
+| Docker | The sandbox agents' tools run in. Without it, agents answer but their tools are off. |
+
+The welcome panel says what is missing and how to add it. A `humagen.yaml` in the settings folder, which `humagenctl setup` writes, still wins. Scripts are never asked and never install: they get the install command.
+
+### One main agent
+
+You talk to one main agent, the workspace's coordinator. It answers as plain text and brings in subagents when the work needs them. All of the work is one item above the input: the main agent on top, its subagents in a tree under it, and one line for each. A subagent's question or approval opens in the same place, so you never leave the session to answer it.
+
+When the work is done, the item goes to your terminal's scrollback as one line for the main agent's steps, one for each subagent, and the answer. Work the main agent handed over in the background stays above the input until it ends. The server stores the session, so the console shows the same one.
+
+### /config
+
+`/config` shows the harness, which is how the terminal runs agents. The defaults suit every machine. A change is saved in `settings.json` under `harness`:
+
+| Row | Key | Values |
+| --- | --- | --- |
+| Main agent | `agent` | An agent's name. Left out, the workspace's coordinator leads. |
+| Approvals | `approvals` | `ask`, or `auto` for the workspace's approval agent. |
+| Folder | `folder` | `share`, or `none` to keep your current directory from agents. |
+| Agents' work | `work` | `line`, or `open` to show every step. |
+
+The other rows open the subagents, the model's page in the console, `/context` and the workspace's settings. Approvals, folder and main agent apply from the next session. `--agent` wins over `harness.agent`, and a server that lacks that agent uses its coordinator.
+
+### Folder
+
+When the local server runs tools on this machine (`humagenctl start -sandbox=local`), agents work in your current directory: they read and change its files, and their tool approvals still apply. The welcome panel and the status line name the directory. With any other sandbox, and on a hosted server, agents work in the server's sandbox and never see your files. From the root or your home directory, `humagen` hands no directory to the agents.
+
+### Keys
 
 | Key | Does |
 | --- | --- |
 | `enter` | Send. `alt+enter` adds a line. |
-| `@` | Complete an agent's name. The mention brings that agent in. |
-| `/` | Complete a command: `/new`, `/sessions`, `/agents`, `/approvals`, `/context`, `/stop`, `/web`, `/help`, `/quit`. `/context` switches this terminal to another saved server. |
-| `tab`, `enter` | Pick an agent at work and open or close its work. `ctrl+o` opens or closes every agent's work. |
+| `@` | Complete a subagent's name. The main agent brings it in. |
+| `/` | Complete a command: `/new`, `/sessions`, `/agents`, `/config`, `/approvals`, `/context`, `/stop`, `/web`, `/help`, `/quit`. `/context` switches this terminal to another saved server. `/sessions` lists those that need you first. |
+| `tab`, `enter` | Pick the main agent or a subagent and open or close its work. `ctrl+o` opens or closes all work. |
+| `x` | Stop the picked subagent alone. The others go on, and the main agent hears what it had said. |
 | `shift+tab` | Switch who decides tool calls: you, or the workspace's approval agent. |
 | `esc` | Stop the session's work, or close a menu. |
-| `y` / `n` | Allow or deny a tool call that waits for you. A choice takes `1`-`9`; a question takes a typed reply. |
+| `y` / `n` | Approve or decline a tool call that waits for you, the main agent's or a subagent's. A choice takes `1`-`9`; a question takes a typed reply. |
 | `ctrl+c` twice | Leave. Work on the server continues. |
 
 The status line names the server, its storage, the approval mode and the session's tokens and cost. Memory storage is marked: its sessions end when the server stops.

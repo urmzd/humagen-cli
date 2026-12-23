@@ -109,18 +109,22 @@ func TestInstallServerExplainsWindows(t *testing.T) {
 
 func TestEnsureServerBinaryNeedsAPersonToInstall(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	err := ensureServerBinary(context.Background(), strings.NewReader(""), io.Discard, false, &updater{})
+	err := ensureServerBinary(context.Background(), io.Discard, false, &updater{})
 	if err == nil || !strings.Contains(err.Error(), "install.sh") {
 		t.Fatalf("err = %v, want the install command", err)
 	}
 }
 
-func TestEnsureServerBinaryRespectsNo(t *testing.T) {
+func TestEnsureServerBinaryInstallsWithoutAsking(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	var out bytes.Buffer
-	err := ensureServerBinary(context.Background(), strings.NewReader("n\n"), &out, true, &updater{})
-	if err == nil || !strings.Contains(out.String(), "Install it to") {
-		t.Fatalf("err = %v, prompt %q", err, out.String())
+	// Windows has no local server, so the install ends before a download.
+	err := ensureServerBinary(context.Background(), &out, true, &updater{goos: goosWindows, out: io.Discard})
+	if err == nil || !strings.Contains(out.String(), "Installing the local server, humagenctl, to ") {
+		t.Fatalf("err = %v, output %q", err, out.String())
+	}
+	if strings.Contains(out.String(), "?") {
+		t.Fatalf("it asked a question: %q", out.String())
 	}
 }
 

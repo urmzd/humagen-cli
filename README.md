@@ -23,16 +23,17 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="showcase/terminal/session-wide.png">
-    <img src="showcase/terminal/session-narrow.png" alt="Humagen answers in the terminal while a researcher agent works in a child session" width="80%">
+    <source media="(prefers-color-scheme: dark)" srcset="showcase/main-agent/working-wide.png">
+    <img src="showcase/main-agent/working-narrow.png" alt="Humagen works in the terminal with two subagents under it" width="80%">
   </picture>
 </p>
-<p align="center"><em>Recorded against a local server.</em></p>
+<p align="center"><em>Recorded against a local server with a scripted model.</em></p>
 
 ## Features
 
-- Talk to your workspace's agents in a terminal: one agent or several, with approvals, resume and `@` mentions.
-- Run agents locally in your current directory, on a server `humagen` installs and starts, or on a hosted server with `--context` or `/context`.
+- Talk to one main agent in a terminal. It brings in subagents, and their work, questions and approvals stay in one place.
+- Use a server that `humagen` installs and starts with no setup, or a hosted server with `--context` or `/context`.
+- Choose the main agent, approvals and more with `/config`.
 - Run agents in scripts with saved sessions and JSON output.
 - Evaluate agent runs from the command line.
 - Expose a harness to MCP clients with `humagen-mcp`.
@@ -52,7 +53,7 @@ Run `humagen update` to update `humagen` and `humagenctl` together.
 ## Quick Start
 
 Run `humagen` in a terminal. It starts or reconnects to the local server and opens a session.
-If `humagenctl` is missing, `humagen` asks once and installs it. First startup runs the server setup wizard.
+If `humagenctl` is missing, `humagen` installs it. There is no setup: the server takes its model from `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `GOOGLE_API_KEY`. The terminal says what is missing, and `/config` changes the rest.
 The server stays running after the CLI exits, so sessions continue. Run `humagen server stop` to stop it.
 
 ```sh
