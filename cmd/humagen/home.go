@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/urmzd/humagen-cli/internal/sessionui"
 )
 
 // The CLI keeps its files in one directory, which it shares with the local
@@ -68,6 +70,75 @@ type settings struct {
 	RAGDB         string `json:"rag_db,omitempty"`
 	KGDB          string `json:"kg_db,omitempty"`
 	LocalURL      string `json:"local_url,omitempty"`
+	// Harness is how the terminal runs agents. /config writes it.
+	Harness *harnessSettings `json:"harness,omitempty"`
+}
+
+// harnessSettings are the choices of the terminal's /config. A key left out
+// is the default.
+type harnessSettings struct {
+	// Agent leads new sessions. Empty is the workspace's coordinator.
+	Agent string `json:"agent,omitempty"`
+	// Approvals is "ask", the default, or "auto".
+	Approvals string `json:"approvals,omitempty"`
+	// Folder is "share", the default, or "none".
+	Folder string `json:"folder,omitempty"`
+	// Work is "line", the default, or "open".
+	Work string `json:"work,omitempty"`
+}
+
+// ui is the harness as the terminal takes it. A value it does not know is
+// the default, which asks before each tool call.
+func (h *harnessSettings) ui() sessionui.Harness {
+	if h == nil {
+		return sessionui.Harness{}
+	}
+	return sessionui.Harness{Agent: h.Agent, AutoApproval: h.Approvals == "auto", NoFolder: h.Folder == "none", OpenWork: h.Work == "open"}
+}
+
+// saveHarness writes the harness to settings.json in dir and leaves every
+// other key as it is. A file that is not a JSON object is a person's to fix:
+// it is reported, never replaced.
+func saveHarness(dir string, h sessionui.Harness) error {
+	if dir == "" {
+		return errors.New("there is no home directory to keep settings in")
+	}
+	path := filepath.Join(dir, settingsFile)
+	// Write through a link, so settings kept elsewhere stay linked.
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	keys := map[string]json.RawMessage{}
+	data, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return err
+	case len(bytes.TrimSpace(data)) > 0:
+		if err := json.Unmarshal(data, &keys); err != nil || keys == nil {
+			return fmt.Errorf("%s is not a JSON object; fix or delete it", path)
+		}
+	}
+	s := harnessSettings{Agent: h.Agent}
+	if h.AutoApproval {
+		s.Approvals = "auto"
+	}
+	if h.NoFolder {
+		s.Folder = "none"
+	}
+	if h.OpenWork {
+		s.Work = "open"
+	}
+	if s == (harnessSettings{}) {
+		delete(keys, "harness")
+	} else if keys["harness"], err = json.Marshal(s); err != nil {
+		return err
+	}
+	out, err := json.MarshalIndent(keys, "", "  ")
+	if err != nil {
+		return err
+	}
+	return replaceKeepingMode(path, append(out, '\n'))
 }
 
 // userSettings is what run read from settings.json for this process.

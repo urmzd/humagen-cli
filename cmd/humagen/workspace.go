@@ -210,7 +210,7 @@ func serverFor(cmd *cobra.Command, cfg contextConfig, name string, autoStart, qu
 		// or under a development supervisor, or another service, which the
 		// start below names.
 		if !listening(sel.target.URL) {
-			if err := ensureServerBinary(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), interactive, installer); err != nil {
+			if err := ensureServerBinary(cmd.Context(), cmd.ErrOrStderr(), interactive, installer); err != nil {
 				return selection{}, err
 			}
 		}
@@ -219,12 +219,12 @@ func serverFor(cmd *cobra.Command, cfg contextConfig, name string, autoStart, qu
 			return selection{}, derr
 		}
 		rotateLocalLog(logDir, sel.target.URL)
+		// The server asks nothing: it takes its model keys and its database
+		// from the environment, or reads the humagen.yaml that humagenctl
+		// setup wrote. /config changes the rest.
 		opts := humagenapi.LocalStart{Directory: logDir, Output: cmd.ErrOrStderr()}
 		if quiet {
 			opts.Output = io.Discard
-		}
-		if interactive {
-			opts.SetupInput = cmd.InOrStdin()
 		}
 		sel.status, err = sel.client.EnsureLocal(cmd.Context(), opts)
 	} else {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"time"
 
@@ -21,8 +22,12 @@ type Options struct {
 	Resume string
 	// Continue opens the person's latest session.
 	Continue bool
-	// Agent answers a new session. Empty lets the server choose.
+	// Agent leads new sessions of this terminal, in place of the harness's.
 	Agent string
+	// Harness is how the person set the terminal up, and SaveHarness keeps
+	// a change made in /config. Nil keeps it for this terminal alone.
+	Harness     Harness
+	SaveHarness func(Harness) error
 	// Prompt is the first message of a new session.
 	Prompt string
 	// OpenURL opens a console address in a browser.
@@ -83,8 +88,15 @@ type (
 	// to.
 	openedMsg struct {
 		created bool
+		// sent is the message this answers, given back when it was refused.
+		sent    string
 		session Session
 		notice  string
+		err     error
+	}
+	// heardMsg is a subagent's session, read for its question.
+	heardMsg struct {
+		session Session
 		err     error
 	}
 	streamOpenedMsg struct {
@@ -115,6 +127,16 @@ type (
 		notice string
 		err    error
 		reload bool
+		// local is a reply no request of the server counted.
+		local bool
+		// stop is the subagent a stop was asked for.
+		stop string
+		// stopping says the notice holds only while something works.
+		stopping bool
+		// agents says the workspace's agents changed.
+		agents bool
+		// question is the question an answer was for.
+		question string
 	}
 	tickMsg struct{}
 )
@@ -139,25 +161,41 @@ type model struct {
 	creating        bool
 	stream          Stream
 
-	// nextAgent answers the next new session.
+	// sending is the message on its way to the server, shown in its place
+	// before the server has it. sentAfter is the last message before it.
+	sending   string
+	sentAfter string
+
+	harness Harness
+	// nextAgent leads the next new session.
 	nextAgent string
 	// autoApproval is the approval mode for a session not yet created.
 	autoApproval bool
+	// noFolder is whether the open session, or the next one when none is
+	// open, was kept from the current directory.
+	noFolder bool
+	// hostTools is where tools run from the local server's next start, once
+	// the person changed it.
+	hostTools *bool
 
 	menu  menu
 	later map[string]bool
-	// expandAll opens every agent item; opened overrides it per item, by
-	// tool call id. focus is the item tab picked.
+	// expandAll opens the main agent's work and every subagent's; opened
+	// overrides it per line, by its id. focus is the line tab picked.
 	expandAll bool
 	opened    map[string]bool
 	focus     string
-	pending   int
-	frame     int
-	ticking   bool
-	welcomed  bool
-	notice    string
-	quitAt    time.Time
-	fatal     error
+	// stopping holds the subagents a stop was asked for.
+	stopping map[string]bool
+	pending  int
+	frame    int
+	ticking  bool
+	welcomed bool
+	notice   string
+	// stopNote is the notice of a stop, which goes once nothing works.
+	stopNote string
+	quitAt   time.Time
+	fatal    error
 }
 
 func newModel(ctx context.Context, o Options) *model {
@@ -175,28 +213,34 @@ func newModel(ctx context.Context, o Options) *model {
 	in.BlurredStyle.Prompt = styleMuted
 	in.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("alt+enter", "ctrl+j"))
 	in.Focus()
+	agent := o.Agent
+	if agent == "" {
+		agent = o.Harness.Agent
+	}
 	return &model{
-		ctx: ctx, o: o, now: now,
+		ctx: ctx, o: o, now: now, harness: o.Harness, autoApproval: o.Harness.AutoApproval, expandAll: o.Harness.OpenWork, noFolder: o.Harness.NoFolder,
 		paint:     &painter{width: 80, hues: map[string]float64{}, names: map[string]string{}},
 		input:     in,
 		tr:        newTranscript(now),
-		nextAgent: o.Agent,
+		nextAgent: agent,
 		later:     map[string]bool{},
 		opened:    map[string]bool{},
+		stopping:  map[string]bool{},
 	}
 }
 
 func (m *model) Init() tea.Cmd {
-	cmds := []tea.Cmd{textarea.Blink, m.load()}
 	switch {
 	case m.o.Resume != "":
-		cmds = append(cmds, m.open(m.o.Resume))
+		// The scrollback cannot be drawn again, so agents' names and colors
+		// are read before a session's history is printed.
+		return tea.Batch(textarea.Blink, tea.Sequence(m.load(), m.open(m.o.Resume)))
 	case m.o.Continue:
-		cmds = append(cmds, m.latest())
+		return tea.Batch(textarea.Blink, tea.Sequence(m.load(), m.latest()))
 	case strings.TrimSpace(m.o.Prompt) != "":
-		cmds = append(cmds, m.submit(m.o.Prompt))
+		return tea.Batch(textarea.Blink, m.load(), m.submit(m.o.Prompt), m.tick())
 	}
-	return tea.Batch(cmds...)
+	return tea.Batch(textarea.Blink, m.load())
 }
 
 // ── commands to the server ──────────────────────────────────────────
@@ -232,6 +276,14 @@ func (m *model) open(id string) tea.Cmd {
 	})
 }
 
+// hear reads a subagent's session for the question it waits on.
+func (m *model) hear(id string) tea.Cmd {
+	return m.serverCommand(true, func(backend Backend) tea.Msg {
+		s, err := backend.Open(m.ctx, id)
+		return heardMsg{session: s, err: err}
+	})
+}
+
 func (m *model) latest() tea.Cmd {
 	m.pending++
 	return m.serverCommand(true, func(backend Backend) tea.Msg {
@@ -260,19 +312,24 @@ func (m *model) submit(text string) tea.Cmd {
 	}
 	m.creating = m.sessionID == ""
 	m.pending++
-	id, agent, auto := m.sessionID, m.nextAgent, m.autoApproval
+	m.sending, m.sentAfter = text, ""
+	if n := len(m.tr.session.Messages); n > 0 {
+		m.sentAfter = m.tr.session.Messages[n-1].ID
+	}
+	id, auto := m.sessionID, m.autoApproval
+	start := NewSession{Text: text, Agent: m.nextAgent, NoFolder: m.noFolder}
 	return m.serverCommand(true, func(backend Backend) tea.Msg {
 		if id != "" {
 			s, err := backend.Send(m.ctx, id, text, "")
-			return openedMsg{session: s, err: err}
+			return openedMsg{session: s, err: err, sent: text}
 		}
-		s, err := backend.Create(m.ctx, text, agent)
+		s, err := backend.Create(m.ctx, start)
 		if err == nil && auto {
 			if err = backend.SetApproval(m.ctx, s.ID, true); err == nil {
 				s.AutoApproval = true
 			}
 		}
-		return openedMsg{session: s, err: err, created: true}
+		return openedMsg{session: s, err: err, created: true, sent: text}
 	})
 }
 
@@ -296,9 +353,10 @@ func next(gen int, s Stream) tea.Cmd {
 
 func (m *model) answer(msg Message, q Question, a Answer) tea.Cmd {
 	m.pending++
+	m.tr.answered[q.ID] = true
 	return m.serverCommand(true, func(backend Backend) tea.Msg {
 		if err := backend.Answer(m.ctx, msg.Run, q.ID, a); err != nil {
-			return doneMsg{err: err}
+			return doneMsg{err: err, question: q.ID}
 		}
 		return doneMsg{reload: true}
 	})
@@ -314,7 +372,7 @@ func (m *model) stop() tea.Cmd {
 		if err := backend.Stop(m.ctx, id); err != nil {
 			return doneMsg{err: err}
 		}
-		return doneMsg{notice: "Stopping the session's work.", reload: true}
+		return doneMsg{notice: "Stopping the session's work.", reload: true, stopping: true}
 	})
 }
 
@@ -341,21 +399,38 @@ func approvalNotice(auto bool) string {
 	return "You decide tool calls in this session."
 }
 
-func (m *model) handoff(agent string) tea.Cmd {
-	if m.sessionID == "" {
-		m.nextAgent = agent
-		m.notice = "@" + agent + " answers your first message."
-		return nil
+// stopPicked stops the subagent tab picked, and leaves the main agent and
+// the others at work. The main agent hears what the subagent had said.
+func (m *model) stopPicked() tea.Cmd {
+	if m.focus == mainItem {
+		return m.stop()
 	}
-	id := m.sessionID
-	m.pending++
-	return m.serverCommand(true, func(backend Backend) tea.Msg {
-		s, err := backend.Handoff(m.ctx, id, agent)
-		if err != nil {
-			return doneMsg{err: err}
+	for _, a := range m.tr.team() {
+		if a.id != m.focus {
+			continue
 		}
-		return openedMsg{session: s, notice: "@" + agent + " answers this session now."}
-	})
+		name := m.paint.name(a.agent)
+		if a.state != toolRunning {
+			m.notice = name + " has finished."
+			return nil
+		}
+		if a.session == "" || a.session == m.sessionID {
+			m.notice = name + " cannot be stopped alone yet. Press esc twice to stop everything."
+			return nil
+		}
+		if m.stopping[a.id] {
+			return nil
+		}
+		m.stopping[a.id] = true
+		m.pending++
+		return m.serverCommand(true, func(backend Backend) tea.Msg {
+			if err := backend.Stop(m.ctx, a.session); err != nil {
+				return doneMsg{err: err, stop: a.id}
+			}
+			return doneMsg{notice: "Stopping " + name + ". The others go on.", stopping: true}
+		})
+	}
+	return nil
 }
 
 func (m *model) listSessions() tea.Cmd {
@@ -376,15 +451,7 @@ func (m *model) tick() tea.Cmd {
 
 // animating reports whether anything on screen moves.
 func (m *model) animating() bool {
-	if m.pending > 0 || m.tr.busy() {
-		return true
-	}
-	for _, c := range m.tr.session.Children {
-		if c.Status == statusWorking {
-			return true
-		}
-	}
-	return false
+	return m.pending > 0 || m.tr.busy()
 }
 
 func (m *model) closeStream() {
@@ -396,12 +463,36 @@ func (m *model) closeStream() {
 
 // ── update ──────────────────────────────────────────────────────────
 
+// Update takes one message, and keeps the marks moving while anything works.
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.update(msg)
+	for _, id := range m.tr.unread() {
+		cmd = tea.Batch(cmd, m.hear(id))
+	}
+	if m.stopNote != "" && !m.animating() {
+		// What was stopping has stopped.
+		if m.notice == m.stopNote {
+			m.notice = ""
+		}
+		m.stopNote = ""
+	}
+	if m.animating() {
+		if tick := m.tick(); tick != nil {
+			cmd = tea.Batch(cmd, tick)
+		}
+	}
+	return next, cmd
+}
+
+func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if reply, ok := msg.(serverReply); ok {
 		if reply.contextGen != m.contextGen {
 			return m, nil
 		}
 		if reply.sessionScoped && reply.sessionGen != m.gen {
+			if _, ok := reply.msg.(heardMsg); ok {
+				return m, nil
+			}
 			m.pending = max(m.pending-1, 0)
 			return m, nil
 		}
@@ -413,7 +504,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.input.SetWidth(max(msg.Width-2, 10))
 		if !m.welcomed {
 			m.welcomed = true
-			return m, tea.Println(m.paint.welcome(m.o.Backend.Target()))
+			return m, tea.Println(m.paint.welcome(m.target()) + "\n")
 		}
 		return m, nil
 	case tea.KeyMsg:
@@ -423,6 +514,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notice = "Could not list agents: " + msg.err.Error()
 		}
 		m.agents = msg.agents
+		m.checkLead()
 		for _, a := range msg.agents {
 			switch {
 			case a.Display != "":
@@ -440,8 +532,16 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.creating = false
 		}
 		m.pending = max(m.pending-1, 0)
+		if msg.sent != "" {
+			m.sending = ""
+		}
 		if msg.err != nil {
 			m.notice = msg.err.Error()
+			if msg.sent != "" && msg.session.ID == "" && m.input.Value() == "" {
+				// The words go back where they were written.
+				m.input.SetValue(msg.sent)
+				m.resizeInput()
+			}
 			if msg.created && msg.session.ID != "" {
 				return m, m.show(msg.session)
 			}
@@ -451,6 +551,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notice = msg.notice
 		}
 		return m, m.show(msg.session)
+	case heardMsg:
+		if msg.err != nil {
+			m.notice = "Could not read an agent's question: " + msg.err.Error()
+			return m, nil
+		}
+		m.tr.heard(msg.session)
+		return m, nil
 	case streamOpenedMsg:
 		if msg.gen != m.gen {
 			if msg.stream != nil {
@@ -468,11 +575,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.gen != m.gen {
 			return m, nil
 		}
-		cmds := []tea.Cmd{tea.Sequence(m.print(m.tr.apply(msg.event))...), next(msg.gen, m.stream)}
-		if m.animating() {
-			cmds = append(cmds, m.tick())
-		}
-		return m, tea.Batch(cmds...)
+		done := m.tr.apply(msg.event)
+		m.settleSent()
+		return m, tea.Batch(tea.Sequence(m.print(done)...), next(msg.gen, m.stream))
 	case streamEndedMsg:
 		if msg.gen != m.gen || m.ctx.Err() != nil {
 			return m, nil
@@ -497,15 +602,16 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.tr.reset()
 		m.sessionID = ""
 		m.gen++
-		m.creating = false
+		m.creating, m.sending = false, ""
 		m.contextGen++
 		m.pending = 0
-		m.o.Backend = msg.backend
+		m.o.Backend, m.hostTools = msg.backend, nil
 		m.agents = nil
 		m.paint.hues, m.paint.names = map[string]float64{}, map[string]string{}
-		m.opened, m.focus = map[string]bool{}, ""
+		m.opened, m.focus, m.stopping = map[string]bool{}, "", map[string]bool{}
+		m.nextAgent, m.autoApproval, m.noFolder = m.startAgent(), m.harness.AutoApproval, m.harness.NoFolder
 		m.notice = ""
-		return m, tea.Batch(tea.Println(m.paint.welcome(msg.backend.Target())), m.load())
+		return m, tea.Batch(tea.Println(m.paint.welcome(m.target())+"\n"), m.load())
 	case sessionsMsg:
 		m.pending = max(m.pending-1, 0)
 		if msg.err != nil {
@@ -516,28 +622,42 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notice = "There are no sessions yet."
 			return m, nil
 		}
+		sort.SliceStable(msg.list, func(i, j int) bool { return msg.list[i].urgency() < msg.list[j].urgency() })
 		items := make([]menuItem, 0, len(msg.list))
 		for _, s := range msg.list {
 			title := s.Title
 			if title == "" {
 				title = "Untitled"
 			}
-			does := s.Agent + " · " + ago(m.now().Sub(s.UpdatedAt))
-			if s.WaitingOnYou {
-				does = "waiting on you · " + does
+			does := ago(m.now().Sub(s.UpdatedAt))
+			if s.Agent != "" && s.Agent != m.coordinator() {
+				does = m.paint.name(s.Agent) + " · " + does
+			}
+			if w := s.word(); w != "" {
+				does = w + " · " + does
 			}
 			items = append(items, menuItem{label: title, does: does, value: s.ID})
 		}
 		m.menu = menu{kind: menuSessions, items: items}
 		return m, nil
 	case doneMsg:
-		m.pending = max(m.pending-1, 0)
+		if !msg.local {
+			m.pending = max(m.pending-1, 0)
+		}
 		if msg.err != nil {
+			delete(m.stopping, msg.stop)
+			delete(m.tr.answered, msg.question)
 			m.notice = msg.err.Error()
 			return m, nil
 		}
 		if msg.notice != "" {
 			m.notice = msg.notice
+			if msg.stopping {
+				m.stopNote = msg.notice
+			}
+		}
+		if msg.agents {
+			return m, m.load()
 		}
 		if msg.reload && m.sessionID != "" {
 			return m, m.open(m.sessionID)
@@ -546,9 +666,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tickMsg:
 		m.ticking = false
 		m.frame++
-		if m.animating() {
-			return m, m.tick()
-		}
 		return m, nil
 	}
 	var cmd tea.Cmd
@@ -567,13 +684,11 @@ func (m *model) show(s Session) tea.Cmd {
 		m.gen++
 		m.creating = false
 		m.later = map[string]bool{}
-		m.opened, m.focus = map[string]bool{}, ""
+		m.opened, m.focus, m.stopping = map[string]bool{}, "", map[string]bool{}
 		cmds = append(cmds, m.watch(m.gen, s.ID, ""))
 	}
+	m.paint.lead = s.Agent
 	cmds = append(cmds, tea.Sequence(m.print(m.tr.apply(Event{Kind: "session", Session: &s}))...))
-	if m.animating() {
-		cmds = append(cmds, m.tick())
-	}
 	return tea.Batch(cmds...)
 }
 
@@ -585,7 +700,7 @@ func (m *model) reconnect(gen int) tea.Cmd {
 func (m *model) print(done []printable) []tea.Cmd {
 	cmds := make([]tea.Cmd, 0, len(done))
 	for _, p := range done {
-		cmds = append(cmds, tea.Println(m.paint.finished(p)+"\n"))
+		cmds = append(cmds, tea.Println(m.paint.finished(p, m.expandAll)+"\n"))
 	}
 	return cmds
 }
@@ -673,6 +788,10 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.submit(text)
 	case tea.KeyRunes:
+		if m.focus != "" && m.input.Value() == "" && string(k.Runes) == "x" {
+			return m, m.stopPicked()
+		}
+		m.focus = ""
 		if docked && m.input.Value() == "" {
 			if cmd, ok := m.dockKey(q, qm, string(k.Runes)); ok {
 				return m, cmd
@@ -681,29 +800,89 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(k)
-	m.input.SetHeight(min(max(m.input.LineCount(), 1), 8))
+	m.resizeInput()
 	m.refreshMenu()
 	return m, cmd
 }
 
-// pick moves the focus to the next agent item. It reports false when there
-// is none to pick.
-func (m *model) pick() bool {
-	calls := m.tr.agentCalls()
-	if len(calls) == 0 {
-		return false
+// resizeInput makes the input as tall as what is written in it.
+func (m *model) resizeInput() {
+	m.input.SetHeight(min(max(m.input.LineCount(), 1), 8))
+}
+
+// startAgent leads a new session: the command line's agent, else the
+// harness's, else the server's own coordinator ("").
+func (m *model) startAgent() string {
+	if m.o.Agent != "" {
+		return m.o.Agent
 	}
-	next := 0
-	for i, c := range calls {
-		if c.id == m.focus {
-			next = (i + 1) % len(calls)
+	return m.harness.Agent
+}
+
+// target is the server, naming the current directory only while the session's
+// agents work in it.
+func (m *model) target() Target {
+	t := m.o.Backend.Target()
+	if m.noFolder {
+		t.Workdir = ""
+	}
+	return t
+}
+
+// checkLead falls back to the coordinator when the harness names a main
+// agent this server does not have: a harness is one person's, and servers
+// have agents of their own.
+func (m *model) checkLead() {
+	if m.o.Agent != "" || m.nextAgent == "" || len(m.agents) == 0 {
+		return
+	}
+	for _, a := range m.agents {
+		if a.Name == m.nextAgent {
+			return
 		}
 	}
-	m.focus = calls[next].id
+	m.notice = "This server has no @" + m.nextAgent + ", so its coordinator leads."
+	m.nextAgent = ""
+}
+
+// settleSent stops showing the message on its way once the session has it.
+func (m *model) settleSent() {
+	if m.sending == "" {
+		return
+	}
+	for i := len(m.tr.session.Messages) - 1; i >= 0; i-- {
+		msg := m.tr.session.Messages[i]
+		if msg.ID == m.sentAfter {
+			return
+		}
+		if msg.Author.Kind != "agent" && strings.TrimSpace(msg.Text) == m.sending {
+			m.sending = ""
+			return
+		}
+	}
+}
+
+// pick moves the focus down the item: the main agent, then each subagent. It
+// reports false when nothing works.
+func (m *model) pick() bool {
+	if !m.tr.busy() {
+		return false
+	}
+	ids := []string{mainItem}
+	for _, a := range m.tr.team() {
+		ids = append(ids, a.id)
+	}
+	next := 0
+	for i, id := range ids {
+		if id == m.focus {
+			next = (i + 1) % len(ids)
+		}
+	}
+	m.focus = ids[next]
 	return true
 }
 
-// isOpen reports whether the agent item of call id shows its work.
+// isOpen reports whether the line id shows its work.
 func (m *model) isOpen(id string) bool {
 	if open, ok := m.opened[id]; ok {
 		return open
@@ -736,7 +915,7 @@ func (m *model) dockKey(q Question, msg Message, key string) (tea.Cmd, bool) {
 // slash, agents after an @.
 func (m *model) refreshMenu() {
 	text := m.input.Value()
-	if m.menu.kind == menuAgents || m.menu.kind == menuSessions || m.menu.kind == menuContexts {
+	if m.menu.kind == menuAgents || m.menu.kind == menuInstall || m.menu.kind == menuLead || m.menu.kind == menuConfig || m.menu.kind == menuSessions || m.menu.kind == menuContexts {
 		if text == "" {
 			return
 		}
@@ -747,7 +926,7 @@ func (m *model) refreshMenu() {
 		return
 	}
 	if word, _, ok := mentionAt(text); ok {
-		m.menu = menu{kind: menuMention, items: agentItems(m.agents, word)}
+		m.menu = menu{kind: menuMention, items: agentItems(m.subagents(), word)}
 		return
 	}
 	m.menu.close()
@@ -775,13 +954,22 @@ func (m *model) choose(it menuItem) tea.Cmd {
 		m.complete(it)
 		return nil
 	}
+	if kind == menuConfig {
+		return m.configure(it.value)
+	}
 	m.menu.close()
 	switch kind {
 	case menuCommands:
 		m.input.Reset()
 		return m.run(it.value)
 	case menuAgents:
-		return m.handoff(it.value)
+		// The person asks for a subagent; the main agent brings it in.
+		m.input.SetValue("@" + it.value + " ")
+		m.input.CursorEnd()
+	case menuInstall:
+		return m.installAgents()
+	case menuLead:
+		m.chooseLead(it.value)
 	case menuSessions:
 		return m.open(it.value)
 	case menuContexts:
@@ -799,17 +987,24 @@ func (m *model) run(line string) tea.Cmd {
 		m.tr.reset()
 		m.sessionID = ""
 		m.gen++
-		m.creating = false
-		m.nextAgent = m.o.Agent
+		m.creating, m.sending = false, ""
+		m.focus = ""
+		m.nextAgent, m.autoApproval, m.noFolder = m.startAgent(), m.harness.AutoApproval, m.harness.NoFolder
+		m.checkLead()
 		return tea.Println(styleMuted.Render("── New session ──") + "\n")
 	case "/sessions":
 		return m.listSessions()
 	case "/agents":
-		if len(m.agents) == 0 {
-			m.notice = "This workspace lists no agents."
+		team := m.subagents()
+		if len(team) == 0 {
+			m.notice = m.paint.name(m.lead()) + " works alone here."
+			m.menu = menu{kind: menuInstall, items: []menuItem{{label: "Add the core agents", does: "writing, analysis, code and reviews", value: "core"}}}
 			return nil
 		}
-		m.menu = menu{kind: menuAgents, items: agentItems(m.agents, "")}
+		m.menu = menu{kind: menuAgents, items: agentItems(team, "")}
+		return nil
+	case "/config":
+		m.openConfig(0)
 		return nil
 	case "/approvals":
 		return m.toggleApproval()
@@ -841,11 +1036,7 @@ func (m *model) run(line string) tea.Cmd {
 		}
 		return m.stop()
 	case "/web":
-		url := m.o.Backend.ConsoleURL(m.sessionID)
-		if m.o.OpenURL == nil || m.o.OpenURL(url) != nil {
-			m.notice = "Open " + url
-		}
-		return nil
+		return m.browse(m.o.Backend.ConsoleURL(m.sessionID))
 	case "/help":
 		return tea.Println(help() + "\n")
 	case "/quit", "/exit":
@@ -881,9 +1072,10 @@ func help() string {
 	var b strings.Builder
 	b.WriteString(styleBold.Render("Keys") + "\n")
 	for _, k := range [][2]string{
-		{"enter", "Send"}, {"alt+enter", "New line"}, {"@", "Ask an agent"}, {"/", "Commands"},
-		{"shift+tab", "Switch approvals"}, {"tab", "Pick an agent at work"}, {"ctrl+o", "Open or close every agent's work"},
-		{"esc", "Stop the session's work"}, {"ctrl+c twice", "Leave"},
+		{"enter", "Send"}, {"alt+enter", "New line"}, {"@", "Ask for a subagent"}, {"/", "Commands"},
+		{"shift+tab", "Switch approvals"}, {"tab", "Pick an agent at work"}, {"enter", "Open or close the picked agent's work"},
+		{"x", "Stop the picked agent alone"}, {"ctrl+o", "Open or close all work"},
+		{"esc", "Stop all work"}, {"ctrl+c twice", "Leave"},
 	} {
 		b.WriteString("  " + keys(fmt.Sprintf("%-12s", k[0]), k[1]) + "\n")
 	}
@@ -901,22 +1093,8 @@ func (m *model) View() string {
 		return ""
 	}
 	var parts []string
-	running, hasRunning := m.tr.running()
-	var live *liveRun
-	if hasRunning && running.Author.Kind == "agent" {
-		live = m.tr.live[running.Run]
-		now := m.now()
-		parts = append(parts, m.paint.live(running, live, m.frame, func(c *toolCall) string {
-			return m.paint.agentItem(c, m.tr.agentRun(c.agent, running.Run), m.isOpen(c.id), c.id == m.focus, now, m.frame)
-		}))
-	}
-	if rows := m.paint.children(m.tr, m.frame); rows != "" {
+	if rows := m.working(); rows != "" {
 		parts = append(parts, rows)
-	}
-	if m.tr.busy() {
-		parts = append(parts, m.paint.working(live, m.now(), m.frame))
-	} else if m.pending > 0 {
-		parts = append(parts, styleMuted.Render(thinkingFrames[m.frame%len(thinkingFrames)]+" …"))
 	}
 	if q, qm, ok := m.tr.question(); ok && !m.later[q.ID] {
 		parts = append(parts, m.paint.dock(q, qm))
@@ -930,15 +1108,75 @@ func (m *model) View() string {
 	if m.sessionID == "" {
 		session.AutoApproval = m.autoApproval
 	}
-	parts = append(parts, m.paint.status(m.o.Backend.Target(), session, m.sessionID != ""))
+	parts = append(parts, m.paint.status(m.target(), session, m.sessionID != ""))
 	switch {
 	case m.notice != "":
 		parts = append(parts, "  "+styleWarning.Render(m.notice))
-	case m.input.Value() == "" && !m.menu.open() && len(m.tr.agentCalls()) > 0:
-		parts = append(parts, itemKeys())
-	case m.input.Value() == "" && !m.menu.open():
-		parts = append(parts, hints())
+	case m.menu.kind == menuConfig:
+		parts = append(parts, m.paint.hints([2]string{"↑↓", "move"}, [2]string{"enter", "change"}, [2]string{"esc", "close"}))
+	case m.input.Value() != "" || m.menu.open():
+	case m.focus == mainItem:
+		parts = append(parts, m.paint.hints([2]string{"tab", "next agent"}, [2]string{"enter", "open or close"}, [2]string{"x", "stop everything"}, [2]string{"esc", "back"}))
+	case m.focus != "":
+		parts = append(parts, m.paint.hints([2]string{"tab", "next agent"}, [2]string{"enter", "open or close"}, [2]string{"x", "stop it alone"}, [2]string{"esc", "back"}))
+	case m.tr.busy():
+		parts = append(parts, m.paint.hints([2]string{"tab", "pick an agent"}, [2]string{"ctrl+o", "open or close all"}, [2]string{"esc", "stop"}))
+	default:
+		parts = append(parts, m.paint.hints([2]string{"/", "commands"}, [2]string{"@", "subagents"}, [2]string{"/config", "harness"}, [2]string{"shift+tab", "approvals"}, [2]string{"ctrl+c", "quit"}))
 	}
+	return strings.Join(parts, "\n")
+}
+
+// working is what goes on above the input: the answer so far, messages that
+// wait for it, and the one item that holds the main agent and its subagents.
+func (m *model) working() string {
+	view := teamView{open: m.isOpen, focus: m.focus, stopping: m.stopping, now: m.now(), frame: m.frame}
+	var live *liveRun
+	author := m.lead()
+	if running, ok := m.tr.running(); ok && running.Author.Kind == "agent" {
+		live, author = m.tr.live[running.Run], running.Author.Name
+	}
+	var item []string
+	switch {
+	case m.tr.busy():
+		team := m.tr.team()
+		item = append(m.paint.main(author, live, team, view), m.paint.team(team, view)...)
+	case m.sending != "":
+		item = m.paint.main(author, nil, nil, view)
+	case m.pending > 0:
+		item = []string{styleMuted.Render(thinkingFrames[m.frame%len(thinkingFrames)] + " …")}
+	default:
+		// The main agent waits on the person: what it did stays in view.
+		item = m.paint.team(m.tr.team(), view)
+	}
+	var waits []string
+	for _, w := range m.tr.after() {
+		if w.Author.Kind != "agent" {
+			waits = append(waits, m.paint.queued(w.Text))
+		}
+	}
+	if m.sending != "" {
+		if m.tr.busy() {
+			waits = append(waits, m.paint.queued(m.sending))
+		} else {
+			waits = append(waits, m.paint.person(Message{Text: m.sending}))
+		}
+	}
+	room := 1 << 20
+	if h := m.paint.height; h > 0 {
+		// The input, its rules, the status line and the keys stay in view.
+		room = max(h-8-m.input.Height(), 6)
+		item = fit(item, max(room*2/3, 4))
+		waits = fit(waits, 4)
+		room = max(room-len(item)-len(waits), 3)
+	}
+	var parts []string
+	if live != nil {
+		if text := m.paint.writing(live, room); text != "" {
+			parts = append(parts, text, "")
+		}
+	}
+	parts = append(append(parts, waits...), item...)
 	return strings.Join(parts, "\n")
 }
 

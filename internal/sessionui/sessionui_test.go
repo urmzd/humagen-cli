@@ -23,8 +23,11 @@ type fakeServer struct {
 	sent     []string
 	stopped  []string
 	answers  []Answer
-	handoffs []string
+	noFolder []bool
 	auto     map[string]bool
+	refuse   error
+	added    int
+	host     []bool
 }
 
 func newFakeServer() *fakeServer {
@@ -59,10 +62,15 @@ func (f *fakeServer) Sessions(_ context.Context, limit int) ([]Summary, error) {
 	return out[:min(limit, len(out))], nil
 }
 
-func (f *fakeServer) Create(_ context.Context, text, agent string) (Session, error) {
+func (f *fakeServer) Create(_ context.Context, n NewSession) (Session, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.created = append(f.created, agent+":"+text)
+	if f.refuse != nil {
+		return Session{}, f.refuse
+	}
+	text := n.Text
+	f.created = append(f.created, n.Agent+":"+text)
+	f.noFolder = append(f.noFolder, n.NoFolder)
 	s := Session{Summary: Summary{ID: "s1", Agent: "humagen", Status: statusWorking}}
 	s.Messages = []Message{
 		{ID: "m1", Author: Author{Kind: "person", Name: "ada"}, Status: statusDone, Text: text},
@@ -89,13 +97,6 @@ func (f *fakeServer) Watch(context.Context, string, string) (Stream, error) {
 	return emptyStream{}, nil
 }
 
-func (f *fakeServer) Handoff(_ context.Context, id, agent string) (Session, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.handoffs = append(f.handoffs, agent)
-	return f.sessions[id], nil
-}
-
 func (f *fakeServer) Stop(_ context.Context, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -119,6 +120,19 @@ func (f *fakeServer) SetApproval(_ context.Context, id string, auto bool) error 
 
 func (f *fakeServer) ConsoleURL(id string) string { return f.target.Address + "/sessions/" + id }
 
+func (f *fakeServer) InstallAgents(context.Context) error {
+	f.added++
+	f.agents = append(f.agents, Agent{Name: "researcher"})
+	return nil
+}
+
+func (f *fakeServer) SetHostTools(host bool) error {
+	f.host = append(f.host, host)
+	return nil
+}
+
+func (f *fakeServer) ConsolePage(path string) string { return f.target.Address + path }
+
 type emptyStream struct{}
 
 func (emptyStream) Next() (Event, error) { return Event{}, io.EOF }
@@ -129,7 +143,16 @@ func run(t *testing.T, cmd tea.Cmd) tea.Msg {
 	if cmd == nil {
 		t.Fatal("no command")
 	}
-	return cmd()
+	msg := cmd()
+	// Update adds the next frame of the working mark to what a key does.
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		for _, c := range batch {
+			if m := c(); m != nil && m != tea.Msg(tickMsg{}) {
+				return m
+			}
+		}
+	}
+	return msg
 }
 
 func testModel(f *fakeServer) *model {
@@ -194,28 +217,20 @@ func TestTranscriptKeepsStreamedToolCallsWithTheAnswer(t *testing.T) {
 	if len(got) != 1 || len(got[0].tools) != 1 {
 		t.Fatalf("printed %+v, want the answer with its tool call", got)
 	}
-	out := ansi.Strip((&painter{width: 80, hues: map[string]float64{}}).finished(got[0]))
-	for _, want := range []string{"⠶ Humagen", "✓ web_search  humagen pricing", "answer"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("finished message lacks %q:\n%s", want, out)
-		}
+	p := &painter{width: 80, hues: map[string]float64{}, lead: "humagen"}
+	out := ansi.Strip(p.finished(got[0], false))
+	if !strings.Contains(out, "Ran a search") || !strings.Contains(out, "answer") {
+		t.Fatalf("finished message lacks its work line or its answer:\n%s", out)
 	}
-}
-
-func TestChildSessionsShowTheirLatestActivity(t *testing.T) {
-	tr := newTranscript(time.Now)
-	s := Session{Summary: Summary{ID: "s", Status: statusWorking}, Children: []Summary{
-		{ID: "c1", Agent: "researcher", Status: statusWorking, Title: "Pricing"},
-		{ID: "c2", Agent: "writer", Status: statusDone},
-	}}
-	tr.apply(Event{Kind: "session", Session: &s})
-	tr.apply(Event{Kind: "run", Run: &RunEvent{Run: "x", Session: "c1", Agent: "researcher", Type: eventToolCall, Data: json.RawMessage(`{"id":"t","name":"fetch_page","phase":"requested"}`)}})
-	out := ansi.Strip((&painter{width: 80, hues: map[string]float64{}}).children(tr, 0))
-	if !strings.Contains(out, "researcher") || !strings.Contains(out, "fetch_page") {
-		t.Fatalf("children row %q lacks the working child and its tool", out)
+	if strings.Contains(out, "Humagen") {
+		t.Fatalf("the main agent speaks with its name:\n%s", out)
 	}
-	if strings.Contains(out, "writer") {
-		t.Fatalf("children row %q shows a finished child", out)
+	if out = ansi.Strip(p.finished(got[0], true)); !strings.Contains(out, "humagen pricing") {
+		t.Fatalf("opened work lacks the step:\n%s", out)
+	}
+	p.lead = "researcher"
+	if out = ansi.Strip(p.finished(got[0], false)); !strings.Contains(out, "⠶ Humagen") {
+		t.Fatalf("an agent that is not the main one has no name:\n%s", out)
 	}
 }
 
@@ -241,7 +256,7 @@ func TestApprovalIsAnsweredWithOneKey(t *testing.T) {
 	s := Session{Summary: Summary{ID: "s1", Status: statusWaiting}, Messages: []Message{msg}}
 	m.Update(openedMsg{session: s})
 	view := ansi.Strip(m.View())
-	for _, want := range []string{"Humagen asks to run github_create_pr", "Fix login", "y Allow", "n Deny"} {
+	for _, want := range []string{"Humagen asks to run github_create_pr", "Fix login", "n Decline", "y Approve"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("view lacks %q:\n%s", want, view)
 		}
@@ -312,48 +327,6 @@ func TestWelcomeNamesTheServerAndWarnsAboutMemory(t *testing.T) {
 	}
 }
 
-func TestAgentItemsStreamTogetherAndOpenOneByOne(t *testing.T) {
-	m := testModel(newFakeServer())
-	m.Update(openedMsg{session: Session{Summary: Summary{ID: "s1", Status: statusWorking}, Messages: []Message{agentMessage("r1", statusWorking, "")}}})
-	for _, e := range []RunEvent{
-		{Run: "r1", Session: "s1", Agent: "humagen", Type: eventToolCall, Data: json.RawMessage(`{"id":"m1","name":"agent","phase":"executing","arguments":{"agent":"researcher","title":"Find three facts"}}`)},
-		{Run: "r1", Session: "s1", Agent: "humagen", Type: eventToolCall, Data: json.RawMessage(`{"id":"m2","name":"agent","phase":"executing","arguments":{"agent":"writer","title":"Write one line"}}`)},
-		{Run: "c1", Session: "s1", Agent: "researcher", Type: eventToolCall, Data: json.RawMessage(`{"id":"t1","name":"web_search","phase":"executing","arguments":{"query":"vt100"}}`)},
-		{Run: "c1", Session: "s1", Agent: "researcher", Type: eventText, Data: json.RawMessage(`{"text":"The VT100 shipped in 1978."}`)},
-		{Run: "c2", Session: "s1", Agent: "writer", Type: eventText, Data: json.RawMessage(`{"text":"Terminals outlived their hardware."}`)},
-	} {
-		m.Update(eventMsg{gen: m.gen, event: Event{Kind: "run", Run: &e}})
-	}
-	view := ansi.Strip(m.View())
-	for _, want := range []string{"▸", "@researcher", "@writer", "The VT100 shipped in 1978.", "Terminals outlived their hardware.", "tab pick an agent"} {
-		if !strings.Contains(view, want) {
-			t.Fatalf("collapsed view lacks %q:\n%s", want, view)
-		}
-	}
-	if strings.Contains(view, "web_search") {
-		t.Fatalf("a collapsed item shows its tool calls:\n%s", view)
-	}
-
-	m.Update(tea.KeyMsg{Type: tea.KeyTab})
-	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	view = ansi.Strip(m.View())
-	if !strings.Contains(view, "▾") || !strings.Contains(view, "web_search  vt100") {
-		t.Fatalf("the picked item did not open:\n%s", view)
-	}
-	if strings.Count(view, "▾") != 1 {
-		t.Fatalf("enter opened more than the picked item:\n%s", view)
-	}
-
-	m.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
-	if view = ansi.Strip(m.View()); strings.Count(view, "▾") != 2 {
-		t.Fatalf("ctrl+o did not open every item:\n%s", view)
-	}
-	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	if m.focus != "" {
-		t.Fatal("esc kept the picked item")
-	}
-}
-
 func TestContextSwitchesTheServerForThisTerminal(t *testing.T) {
 	first, second := newFakeServer(), newFakeServer()
 	second.target = Target{Context: "team", Address: "https://humagen.example.com", Storage: "postgres", Workspace: "Team"}
@@ -408,12 +381,12 @@ func TestSecondPromptStaysInComposerUntilSessionOpens(t *testing.T) {
 	first := m.submit("first")
 	m.input.SetValue("second")
 	enter := tea.KeyMsg{Type: tea.KeyEnter}
-	_, second := m.Update(enter)
-	if second != nil || m.input.Value() != "second" {
+	m.Update(enter)
+	if m.pending != 1 || m.input.Value() != "second" {
 		t.Fatal("the second prompt should stay in the composer while the session opens")
 	}
 	m.Update(run(t, first))
-	_, second = m.Update(enter)
+	_, second := m.Update(enter)
 	m.Update(run(t, second))
 	if len(f.created) != 1 || len(f.sent) != 1 || f.sent[0] != "second" {
 		t.Fatalf("created %v, sent %v", f.created, f.sent)

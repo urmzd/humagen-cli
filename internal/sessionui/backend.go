@@ -22,18 +22,16 @@ type Backend interface {
 	Hues(ctx context.Context, names ...string) (map[string]float64, error)
 	// Sessions lists the person's recent root sessions, newest first.
 	Sessions(ctx context.Context, limit int) ([]Summary, error)
-	// Create starts a session with its first message. An empty agent lets the
-	// server choose who answers.
-	Create(ctx context.Context, text, agent string) (Session, error)
+	// Create starts a session with its first message.
+	Create(ctx context.Context, n NewSession) (Session, error)
 	// Open reads a session.
 	Open(ctx context.Context, id string) (Session, error)
 	// Send posts a message to a session.
 	Send(ctx context.Context, id, text, agent string) (Session, error)
 	// Watch streams a session's changes from lastEventID.
 	Watch(ctx context.Context, id, lastEventID string) (Stream, error)
-	// Handoff makes agent the session's answering agent.
-	Handoff(ctx context.Context, id, agent string) (Session, error)
-	// Stop stops the session's runs and its child sessions' runs.
+	// Stop stops the session's runs and its child sessions' runs. A
+	// subagent works in a child session, so stopping that one stops it alone.
 	Stop(ctx context.Context, id string) error
 	// Answer answers a question a run asked.
 	Answer(ctx context.Context, run, question string, a Answer) error
@@ -43,6 +41,23 @@ type Backend interface {
 	// ConsoleURL is the console address of a session, or of the workspace
 	// when id is empty.
 	ConsoleURL(id string) string
+	// InstallAgents adds the store's core agents to the workspace.
+	InstallAgents(ctx context.Context) error
+	// SetHostTools chooses where the local server runs agents' tools from
+	// its next start: on this machine, unprotected, or in its sandbox.
+	SetHostTools(host bool) error
+	// ConsolePage is the console address of a page, for example "/settings".
+	ConsolePage(path string) string
+}
+
+// NewSession is a session to start.
+type NewSession struct {
+	// Text is its first message.
+	Text string
+	// Agent leads it. Empty is the workspace's coordinator.
+	Agent string
+	// NoFolder keeps the current directory from its agents.
+	NoFolder bool
 }
 
 // Stream is a session's server-sent events.
@@ -68,6 +83,14 @@ type Target struct {
 	// Workdir is the directory new sessions' agents work in, on this
 	// machine. Only a local server takes one.
 	Workdir string
+	// NotReady says why the workspace's agents cannot answer yet, and what
+	// to do. Empty when they can.
+	NotReady string
+	// NoModel is true when what is missing is a model.
+	NoModel bool
+	// HostTools is true when the local server runs agents' tools as
+	// processes of this machine, outside a sandbox.
+	HostTools bool
 }
 
 // Context is a server the terminal can switch to.
@@ -83,6 +106,8 @@ type Agent struct {
 	Description string
 	// Coordinator marks the workspace's entry agent, Humagen.
 	Coordinator bool
+	// Model is what the agent runs on, as "provider/model".
+	Model string
 }
 
 // Label is the agent's display name, else its name.
@@ -101,6 +126,33 @@ type Summary struct {
 	Status       string
 	UpdatedAt    time.Time
 	WaitingOnYou bool
+}
+
+// urgency orders the session list: what needs the person, what works, then
+// the rest.
+func (s Summary) urgency() int {
+	switch {
+	case s.WaitingOnYou:
+		return 0
+	case s.Status == statusWorking:
+		return 1
+	}
+	return 2
+}
+
+// word is a session's state in the list. One that is done says nothing.
+func (s Summary) word() string {
+	switch {
+	case s.WaitingOnYou:
+		return "needs you"
+	case s.Status == statusWorking:
+		return "working"
+	case s.Status == statusWaiting:
+		return "waiting"
+	case s.Status == statusFailed:
+		return "failed"
+	}
+	return ""
 }
 
 // Session is a session as the server shows it.

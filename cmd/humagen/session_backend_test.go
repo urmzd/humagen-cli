@@ -5,9 +5,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/urmzd/humagen-cli/internal/sessionui"
 	humagenapi "github.com/urmzd/humagen/pkg/client"
 )
 
@@ -32,6 +35,10 @@ func TestCreateSessionSendsWorkdirOnlyToACapableLocalServer(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				if r.Method == http.MethodGet && r.URL.Path == "/api/v1/settings" {
 					_, _ = io.WriteString(w, `{"workspace_name":"example"}`)
+					return
+				}
+				if r.Method == http.MethodGet && r.URL.Path == "/api/v1/me" {
+					_, _ = io.WriteString(w, `{"ready":{"ok":false,"cause":"no_provider"}}`)
 					return
 				}
 				if r.Method != http.MethodPost || r.URL.Path != "/api/v1/sessions" {
@@ -77,8 +84,83 @@ func TestCreateSessionSendsWorkdirOnlyToACapableLocalServer(t *testing.T) {
 			if got := backend.Target().Workdir; got != tc.wantWorkdir {
 				t.Errorf("displayed workdir = %q, want %q", got, tc.wantWorkdir)
 			}
-			if _, err := backend.Create(t.Context(), "hello", ""); err != nil {
+			if got := backend.Target().NotReady; !strings.Contains(got, "no model yet") && !strings.Contains(got, "No model yet") {
+				t.Errorf("not ready = %q, want what is missing", got)
+			}
+			if _, err := backend.Create(t.Context(), sessionui.NewSession{Text: "hello"}); err != nil {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestAgentsLeaveOutPlatformHelpers(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/api/v1/agents" {
+			_, _ = io.WriteString(w, "{}")
+			return
+		}
+		_, _ = io.WriteString(w, `{"agents":[
+			{"spec":{"name":"humagen","provider":"anthropic","model":"m1"}},
+			{"spec":{"name":"approver"}}, {"spec":{"name":"skill-runner"}}, {"spec":{"name":"scout"}}],
+			"builtin":["humagen","approver","skill-runner"],
+			"jobs":{"humagen":"coordinator","approver":"specialist","skill-runner":"specialist","scout":"specialist"}}`)
+	}))
+	t.Cleanup(server.Close)
+	client, err := humagenapi.New(server.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend, err := newSessionBackend(t.Context(), selection{client: client, name: "team", target: serverTarget{URL: server.URL}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agents, err := backend.Agents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(agents) != 2 || agents[0].Name != "humagen" || agents[0].Model != "anthropic/m1" || agents[1].Name != "scout" {
+		t.Fatalf("agents %+v", agents)
+	}
+}
+
+func TestOnlyANewLocalWorkspaceGetsTheCoreAgents(t *testing.T) {
+	for _, tc := range []struct {
+		name, context, agents, sessions string
+		want                            bool
+	}{
+		{"new local", "local", "", "", true},
+		{"hosted", "team", "", "", false},
+		{"has an agent", "local", `,{"spec":{"name":"scout"}}`, "", false},
+		{"has a session", "local", "", `{"id":"s1"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := fakeServerBinary(t)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/v1/agents":
+					_, _ = io.WriteString(w, `{"agents":[{"spec":{"name":"humagen"}}`+tc.agents+`],"builtin":["humagen"],"jobs":{"humagen":"coordinator"}}`)
+				case "/api/v1/sessions":
+					_, _ = io.WriteString(w, `{"sessions":[`+tc.sessions+`]}`)
+				default:
+					_, _ = io.WriteString(w, "{}")
+				}
+			}))
+			t.Cleanup(server.Close)
+			client, err := humagenapi.New(server.URL, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			backend, err := newSessionBackend(t.Context(), selection{client: client, name: tc.context, target: serverTarget{URL: server.URL}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			backend.startAgents(t.Context())
+			raw, _ := os.ReadFile(calls)
+			if got := strings.Contains(string(raw), "store install core --server "+server.URL); got != tc.want {
+				t.Fatalf("installed = %v, want %v; humagenctl calls: %q", got, tc.want, raw)
 			}
 		})
 	}

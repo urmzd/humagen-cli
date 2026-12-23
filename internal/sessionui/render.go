@@ -21,6 +21,9 @@ type painter struct {
 	// names are agents' display names, for authors the server sends
 	// without one.
 	names map[string]string
+	// lead is the open session's main agent. It speaks as plain text; any
+	// other agent is named.
+	lead string
 	// markdown renders agent answers; it is rebuilt when the width changes.
 	markdown      *glamour.TermRenderer
 	markdownWidth int
@@ -63,8 +66,15 @@ func (p *painter) welcome(t Target) string {
 	body := lipgloss.JoinHorizontal(lipgloss.Top, mark, "   ", lipgloss.JoinVertical(lipgloss.Left, lines...))
 	panel := stylePanel.Width(min(p.width-2, 64)).Render("\n" + body + "\n")
 	if t.Storage == "memory" {
-		note := ansi.Wrap("Sessions are kept in memory and end when the server stops.", max(p.width-4, 20), "")
+		words := "Sessions are kept in memory and end when the server stops."
+		if t.Local {
+			words += " Set HUMAGEN_POSTGRES_URL to keep them."
+		}
+		note := ansi.Wrap(words, max(p.width-4, 20), "")
 		panel += "\n" + indent(styleWarning.Render(note), "  ")
+	}
+	if t.NotReady != "" {
+		panel += "\n" + indent(styleWarning.Render(ansi.Wrap(t.NotReady, max(p.width-4, 20), "")), "  ")
 	}
 	return panel
 }
@@ -88,29 +98,56 @@ func (p *painter) person(m Message) string {
 	return stylePerson.Render("› ") + indent(text, "  ")[2:]
 }
 
-// header is the line that names the agent of a message.
-func (p *painter) header(name, display, glyph string) string {
-	if display == "" {
-		display = p.names[name]
+// name is what people call an agent: its display name, else its handle as
+// words.
+func (p *painter) name(agent string) string {
+	if n := p.names[agent]; n != "" {
+		return n
 	}
-	if display == "" {
-		display = name
+	words := strings.FieldsFunc(agent, func(r rune) bool { return r == '-' || r == '_' || r == ' ' })
+	for i, w := range words {
+		words[i] = strings.ToUpper(w[:1]) + w[1:]
 	}
-	return p.agentStyle(name).Render(glyph + " " + display)
+	return strings.Join(words, " ")
 }
 
-// finished is a finished message in the scrollback.
-func (p *painter) finished(m printable) string {
+// header is the line that names an agent other than the main one.
+func (p *painter) header(a Author) string {
+	name := a.Display
+	if name == "" {
+		name = p.name(a.Name)
+	}
+	return p.agentStyle(a.Name).Render(markCell + " " + name)
+}
+
+// finished is a finished message in the scrollback. The main agent's work is
+// one line, with the subagents it brought in under it, then its answer. open
+// shows every step, for a person who opened them.
+func (p *painter) finished(m printable, open bool) string {
 	if m.Author.Kind != "agent" {
 		return p.person(m.Message)
 	}
-	var b strings.Builder
-	b.WriteString(p.header(m.Author.Name, m.Author.Display, markCell))
-	for _, t := range m.tools {
-		b.WriteString("\n" + p.tool(t, 0))
+	var rows []string
+	if m.Author.Name != p.lead {
+		rows = append(rows, p.header(m.Author))
 	}
+	if own := ownSteps(m.tools); open {
+		for _, c := range own {
+			rows = append(rows, "  "+p.step(c, 0))
+		}
+	} else if text, failed := workLine(own); text != "" {
+		line := "  " + styleMuted.Render("· "+text)
+		if failed > 0 {
+			line += "  " + styleDanger.Render(fmt.Sprintf("%d failed", failed))
+		}
+		rows = append(rows, ansi.Truncate(line, max(p.width-1, 10), "…"))
+	}
+	rows = append(rows, p.team(m.team, teamView{open: func(string) bool { return open }})...)
 	if text := strings.TrimSpace(m.Text); text != "" {
-		b.WriteString("\n" + p.answer(text))
+		if len(rows) > 0 && m.Author.Name == p.lead {
+			rows = append(rows, "")
+		}
+		rows = append(rows, p.answer(text))
 	}
 	switch m.Status {
 	case statusFailed:
@@ -118,11 +155,11 @@ func (p *painter) finished(m printable) string {
 		if reason == "" {
 			reason = "The run failed."
 		}
-		b.WriteString("\n" + styleDanger.Render("  ✗ "+reason))
+		rows = append(rows, styleDanger.Render("  ✗ "+reason))
 	case statusStopped:
-		b.WriteString("\n" + styleMuted.Render("  ■ Stopped"))
+		rows = append(rows, styleMuted.Render("  ■ Stopped"))
 	}
-	return b.String()
+	return strings.Join(rows, "\n")
 }
 
 // answer is an agent's finished text, rendered as Markdown.
@@ -146,188 +183,23 @@ func (p *painter) answer(text string) string {
 	return strings.Trim(out, "\n")
 }
 
-// tool is one tool call on one line. A call to another agent shows the agent
-// in its hue, and while it works, what it is doing.
-func (p *painter) tool(t *toolCall, frame int) string {
-	return p.toolWith(t, frame, "")
+// writing is what the answer says so far, its latest lines when it is longer
+// than room.
+func (p *painter) writing(r *liveRun, room int) string {
+	text := strings.TrimSpace(r.text.String())
+	if text == "" {
+		return ""
+	}
+	lines := strings.Split(ansi.Wrap(text, p.bodyWidth(), ""), "\n")
+	if len(lines) > room {
+		lines = append([]string{styleMuted.Render("…")}, lines[len(lines)-room+1:]...)
+	}
+	return indent(strings.Join(lines, "\n"), "  ")
 }
 
-func (p *painter) toolWith(t *toolCall, frame int, activity string) string {
-	icon := styleSuccess.Render("✓")
-	switch t.state {
-	case toolRunning:
-		icon = styleMuted.Render(thinkingFrames[frame%len(thinkingFrames)])
-	case toolFailed:
-		icon = styleDanger.Render("✗")
-	}
-	name := t.name
-	if name == "" {
-		name = "tool"
-	}
-	line := "  " + icon + " " + name
-	detail := t.args
-	if t.agent != "" {
-		line = "  " + icon + " " + p.agentStyle(t.agent).Render("@"+t.agent)
-		detail = t.title
-		if t.state == toolRunning && activity != "" {
-			detail = activity
-		}
-	}
-	if detail != "" {
-		room := p.width - lipgloss.Width(line) - 3
-		if room > 8 {
-			line += "  " + styleMuted.Render(ansi.Truncate(oneLine(detail), room, "…"))
-		}
-	}
-	return line
-}
-
-// live is the message a run is still writing. item draws a call that
-// brought in another agent.
-func (p *painter) live(m Message, r *liveRun, frame int, item func(*toolCall) string) string {
-	var b strings.Builder
-	b.WriteString(p.header(m.Author.Name, m.Author.Display, thinkingFrames[frame%len(thinkingFrames)]))
-	if r != nil {
-		for _, t := range r.tools {
-			if t.agent != "" {
-				b.WriteString("\n" + item(t))
-				continue
-			}
-			b.WriteString("\n" + p.tool(t, frame))
-		}
-		if text := strings.TrimSpace(r.text.String()); text != "" {
-			lines := strings.Split(ansi.Wrap(text, p.bodyWidth(), ""), "\n")
-			if room := p.liveRoom(b.String()); len(lines) > room {
-				lines = append([]string{styleMuted.Render("…")}, lines[len(lines)-room+1:]...)
-			}
-			b.WriteString("\n" + indent(strings.Join(lines, "\n"), "  "))
-		}
-	}
-	return b.String()
-}
-
-// liveRoom is how many lines of a streaming answer fit under above, with
-// room left for the input, the status line and the keys.
-func (p *painter) liveRoom(above string) int {
-	if p.height == 0 {
-		return 1 << 20
-	}
-	return max(p.height-lipgloss.Height(above)-10, 4)
-}
-
-// itemLines is how many of its latest lines an expanded agent item shows.
-const itemLines = 6
-
-// agentItem is an agent a run brought in. Collapsed, it is one line: the
-// agent, what it is doing, and for how long. Expanded, its own tool calls
-// and its latest lines follow. Every item streams at once.
-func (p *painter) agentItem(t *toolCall, run *liveRun, expanded, focused bool, now time.Time, frame int) string {
-	caret := "▸"
-	if expanded {
-		caret = "▾"
-	}
-	icon := styleSuccess.Render("✓")
-	switch t.state {
-	case toolRunning:
-		icon = styleMuted.Render(thinkingFrames[frame%len(thinkingFrames)])
-	case toolFailed:
-		icon = styleDanger.Render("✗")
-	}
-	name := p.agentStyle(t.agent)
-	if focused {
-		name = name.Underline(true)
-	}
-	line := "  " + styleMuted.Render(caret) + " " + icon + " " + name.Render("@"+t.agent)
-	var stats []string
-	if run != nil {
-		if t.state == toolRunning {
-			stats = append(stats, elapsed(now.Sub(run.started)))
-		}
-		if n := len(run.tools); n == 1 {
-			stats = append(stats, "1 tool")
-		} else if n > 1 {
-			stats = append(stats, fmt.Sprintf("%d tools", n))
-		}
-	}
-	tail := ""
-	if len(stats) > 0 {
-		tail = "  " + styleMuted.Render(strings.Join(stats, " · "))
-	}
-	detail := t.title
-	if run != nil && t.state == toolRunning && run.last != "" {
-		detail = run.last
-	}
-	if room := p.width - lipgloss.Width(line) - lipgloss.Width(tail) - 3; detail != "" && room > 8 && !expanded {
-		line += "  " + styleMuted.Render(ansi.Truncate(oneLine(detail), room, "…"))
-	}
-	line += tail
-	if !expanded {
-		return line
-	}
-	var b strings.Builder
-	b.WriteString(line)
-	if run == nil {
-		return b.String()
-	}
-	for _, c := range run.tools {
-		b.WriteString("\n    " + p.tool(c, frame))
-	}
-	if text := strings.TrimSpace(run.text.String()); text != "" {
-		lines := strings.Split(ansi.Wrap(text, max(p.width-8, 20), ""), "\n")
-		if len(lines) > itemLines {
-			lines = lines[len(lines)-itemLines:]
-		}
-		b.WriteString("\n" + indent(strings.Join(lines, "\n"), "      "))
-	}
-	return b.String()
-}
-
-// working is the line under a running message: what the run is doing, for
-// how long, and how to stop it.
-func (p *painter) working(r *liveRun, now time.Time, frame int) string {
-	verb := "Working"
-	since := now
-	if r != nil {
-		since = r.started
-		if r.thinking {
-			verb = "Thinking"
-		}
-	}
-	return styleAccent.Render(thinkingFrames[frame%len(thinkingFrames)]+" "+verb+"…") +
-		styleMuted.Render(" "+elapsed(now.Sub(since))+" · esc to stop")
-}
-
-// itemKeys teaches the keys of agent items while there are some.
-func itemKeys() string {
-	return "  " + keys("tab", "pick an agent") + styleMuted.Render(" · ") + keys("enter", "open or close it") + styleMuted.Render(" · ") + keys("ctrl+o", "open or close all")
-}
-
-// children is one row for each child session that is still going.
-func (p *painter) children(tr *transcript, frame int) string {
-	var rows []string
-	for _, c := range tr.session.Children {
-		if c.Status != statusWorking && c.Status != statusWaiting {
-			continue
-		}
-		glyph := thinkingFrames[frame%len(thinkingFrames)]
-		if c.Status == statusWaiting {
-			glyph = markCell
-		}
-		label := c.Agent
-		row := "  " + p.agentStyle(c.Agent).Render(glyph+" "+label)
-		if c.Status == statusWaiting {
-			row += " " + pill("waiting", colorWarning)
-		}
-		activity := tr.childActivity(c.ID)
-		if activity == "" {
-			activity = c.Title
-		}
-		if room := p.width - lipgloss.Width(row) - 3; activity != "" && room > 8 {
-			row += "  " + styleMuted.Render(ansi.Truncate(oneLine(activity), room, "…"))
-		}
-		rows = append(rows, row)
-	}
-	return strings.Join(rows, "\n")
+// queued is a message that waits for the answer before it.
+func (p *painter) queued(text string) string {
+	return styleMuted.Render(ansi.Truncate("› "+oneLine(text), max(p.width-1, 10), "…"))
 }
 
 // dock is the question a run waits on, with its keys.
@@ -336,12 +208,9 @@ func (p *painter) dock(q Question, m Message) string {
 	if q.Agent != "" {
 		name = q.Agent
 	}
-	who := p.names[name]
-	if who == "" && name == m.Author.Name {
-		who = m.Author.Label()
-	}
-	if who == "" {
-		who = name
+	who := p.name(name)
+	if name == m.Author.Name && m.Author.Display != "" {
+		who = m.Author.Display
 	}
 	var lines []string
 	switch q.Kind {
@@ -356,7 +225,7 @@ func (p *painter) dock(q Question, m Message) string {
 		if q.Prompt != "" && q.Tool == nil {
 			lines = append(lines, ansi.Wrap(q.Prompt, p.bodyWidth()-4, ""))
 		}
-		lines = append(lines, "", keys("y", "Allow")+"   "+keys("n", "Deny")+"   "+keys("esc", "Later"))
+		lines = append(lines, "", keys("n", "Decline")+"   "+keys("y", "Approve")+"   "+keys("esc", "Later"))
 	case "choice":
 		lines = append(lines, who+" asks", ansi.Wrap(q.Prompt, p.bodyWidth()-4, ""), "")
 		var opts []string
@@ -415,16 +284,21 @@ func (p *painter) status(t Target, s Session, hasSession bool) string {
 			}
 			parts = append(parts, use)
 		}
+		if u := s.Usage; u.ContextWindow > 0 && u.ContextTokens > 0 {
+			parts = append(parts, fmt.Sprintf("context %d%%", min(100*u.ContextTokens/u.ContextWindow, 100)))
+		}
 	}
 	line := styleMuted.Render(strings.Join(parts, styleMuted.Render(" · ")))
 	return "  " + ansi.Truncate(line, p.width-2, "…")
 }
 
-// hints teaches the keys when the input is empty.
-func hints() string {
-	return "  " + strings.Join([]string{
-		keys("/", "commands"), keys("@", "agents"), keys("shift+tab", "approvals"), keys("ctrl+c", "quit"),
-	}, styleMuted.Render(" · "))
+// hints is one line of keys, cut to the width.
+func (p *painter) hints(pairs ...[2]string) string {
+	out := make([]string, 0, len(pairs))
+	for _, k := range pairs {
+		out = append(out, keys(k[0], k[1]))
+	}
+	return "  " + ansi.Truncate(strings.Join(out, styleMuted.Render(" · ")), max(p.width-2, 10), "…")
 }
 
 // shortPath writes a path under the home directory with ~.

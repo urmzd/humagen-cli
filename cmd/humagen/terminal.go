@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 
@@ -47,11 +48,16 @@ func openTerminal(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return authError(sel, err)
 	}
+	backend.startAgents(cmd.Context())
 	return sessionui.Run(cmd.Context(), sessionui.Options{
 		Backend:  backend,
 		Resume:   resume,
 		Continue: cont,
 		Agent:    agent,
+		Harness:  userSettings.Harness.ui(),
+		SaveHarness: func(h sessionui.Harness) error {
+			return saveHarness(humagenHome(os.Getenv), h)
+		},
 		Prompt:   strings.Join(args, " "),
 		OpenURL:  openWorkspaceURL,
 		Input:    cmd.InOrStdin(),
@@ -110,5 +116,6 @@ func switchServer(ctx context.Context, cmd *cobra.Command, name string) (session
 	if err != nil {
 		return nil, authError(sel, err)
 	}
+	b.startAgents(ctx)
 	return b, nil
 }
