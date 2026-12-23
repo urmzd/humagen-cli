@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -121,5 +122,46 @@ func TestAgentsLeaveOutPlatformHelpers(t *testing.T) {
 	}
 	if len(agents) != 2 || agents[0].Name != "humagen" || agents[0].Model != "anthropic/m1" || agents[1].Name != "scout" {
 		t.Fatalf("agents %+v", agents)
+	}
+}
+
+func TestOnlyANewLocalWorkspaceGetsTheCoreAgents(t *testing.T) {
+	for _, tc := range []struct {
+		name, context, agents, sessions string
+		want                            bool
+	}{
+		{"new local", "local", "", "", true},
+		{"hosted", "team", "", "", false},
+		{"has an agent", "local", `,{"spec":{"name":"scout"}}`, "", false},
+		{"has a session", "local", "", `{"id":"s1"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := fakeServerBinary(t)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/v1/agents":
+					_, _ = io.WriteString(w, `{"agents":[{"spec":{"name":"humagen"}}`+tc.agents+`],"builtin":["humagen"],"jobs":{"humagen":"coordinator"}}`)
+				case "/api/v1/sessions":
+					_, _ = io.WriteString(w, `{"sessions":[`+tc.sessions+`]}`)
+				default:
+					_, _ = io.WriteString(w, "{}")
+				}
+			}))
+			t.Cleanup(server.Close)
+			client, err := humagenapi.New(server.URL, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			backend, err := newSessionBackend(t.Context(), selection{client: client, name: tc.context, target: serverTarget{URL: server.URL}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			backend.startAgents(t.Context())
+			raw, _ := os.ReadFile(calls)
+			if got := strings.Contains(string(raw), "store install core --server "+server.URL); got != tc.want {
+				t.Fatalf("installed = %v, want %v; humagenctl calls: %q", got, tc.want, raw)
+			}
+		})
 	}
 }

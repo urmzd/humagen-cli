@@ -39,6 +39,8 @@ const (
 	menuAgents
 	// menuLead picks the main agent of new sessions.
 	menuLead
+	// menuInstall offers agents to a workspace that has no subagents.
+	menuInstall
 	// menuConfig lists the parts of the harness.
 	menuConfig
 	// menuSessions picks a session to resume.
@@ -80,7 +82,7 @@ func (m *menu) selected() (menuItem, bool) {
 }
 
 // menuRows is how many rows a menu shows at most.
-const menuRows = 8
+const menuRows = 9
 
 // view draws the menu, scrolled so the selection shows.
 func (m *menu) view(width int) string {

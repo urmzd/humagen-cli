@@ -29,6 +29,7 @@ const (
 	configModel     = "model"
 	configApprovals = "approvals"
 	configFolder    = "folder"
+	configTools     = "tools"
 	configWork      = "work"
 	configServer    = "server"
 	configMore      = "more"
@@ -80,10 +81,10 @@ func (m *model) configItems() []menuItem {
 			model = a.Model
 		}
 	}
-	if t.NotReady != "" {
+	if t.NoModel {
 		model = "none yet"
 	}
-	team := "none yet · add some from the Store"
+	team := "none yet · enter adds some"
 	if n := len(m.subagents()); n == 1 {
 		team = "1 agent"
 	} else if n > 1 {
@@ -100,6 +101,20 @@ func (m *model) configItems() []menuItem {
 	case t.Workdir != "":
 		folder = shortPath(t.Workdir)
 	}
+	tools := "chosen by the server"
+	if t.Local {
+		host := t.HostTools
+		if m.hostTools != nil {
+			host = *m.hostTools
+		}
+		tools = "in a sandbox, with Docker"
+		if host {
+			tools = "on this machine, unprotected"
+		}
+		if host != t.HostTools {
+			tools += " · after a restart"
+		}
+	}
 	work := "one line · ctrl+o opens it"
 	if h.OpenWork {
 		work = "every step"
@@ -110,6 +125,7 @@ func (m *model) configItems() []menuItem {
 		{label: "Model", does: model, value: configModel},
 		{label: "Approvals", does: approvals, value: configApprovals},
 		{label: "Folder", does: folder, value: configFolder},
+		{label: "Tools run", does: tools, value: configTools},
 		{label: "Agents' work", does: work, value: configWork},
 		{label: "Server", does: t.Context + " · " + storageName(t.Storage), value: configServer},
 		{label: "More", does: "workspace settings in the console", value: configMore},
@@ -154,12 +170,52 @@ func (m *model) configure(row string) tea.Cmd {
 			return nil
 		}
 		h.NoFolder = !h.NoFolder
+	case configTools:
+		m.toggleTools()
+		m.openConfig(sel)
+		return nil
 	case configWork:
 		h.OpenWork = !h.OpenWork
 	}
 	m.save(h)
 	m.openConfig(sel)
 	return nil
+}
+
+// toggleTools moves where the local server runs agents' tools, from its next
+// start. It never restarts the server: work and sessions kept in memory
+// would go with it.
+func (m *model) toggleTools() {
+	t := m.o.Backend.Target()
+	if !t.Local {
+		m.notice = "This server chooses where its tools run."
+		return
+	}
+	host := !t.HostTools
+	if m.hostTools != nil {
+		host = !*m.hostTools
+	}
+	if err := m.o.Backend.SetHostTools(host); err != nil {
+		m.notice = err.Error()
+		return
+	}
+	m.hostTools = &host
+	m.notice = ""
+	if host != t.HostTools {
+		m.notice = "Holds once the server restarts: humagen server stop, then humagen."
+	}
+}
+
+// installAgents adds the store's core agents and lists the agents again.
+func (m *model) installAgents() tea.Cmd {
+	m.pending++
+	m.notice = "Adding agents."
+	return m.serverCommand(false, func(backend Backend) tea.Msg {
+		if err := backend.InstallAgents(m.ctx); err != nil {
+			return doneMsg{err: err}
+		}
+		return doneMsg{notice: "Added. The main agent can bring them in from your next message.", agents: true}
+	})
 }
 
 // chooseLead makes agent lead new sessions.

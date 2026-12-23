@@ -109,7 +109,6 @@ func saveHarness(dir string, h sessionui.Harness) error {
 		path = real
 	}
 	keys := map[string]json.RawMessage{}
-	mode := os.FileMode(0o600)
 	data, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -119,9 +118,6 @@ func saveHarness(dir string, h sessionui.Harness) error {
 		if err := json.Unmarshal(data, &keys); err != nil || keys == nil {
 			return fmt.Errorf("%s is not a JSON object; fix or delete it", path)
 		}
-	}
-	if info, err := os.Stat(path); err == nil {
-		mode = info.Mode().Perm()
 	}
 	s := harnessSettings{Agent: h.Agent}
 	if h.AutoApproval {
@@ -142,25 +138,7 @@ func saveHarness(dir string, h sessionui.Harness) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".settings-*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	_, err = tmp.Write(append(out, '\n'))
-	if err == nil {
-		err = tmp.Chmod(mode)
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return replaceKeepingMode(path, append(out, '\n'))
 }
 
 // userSettings is what run read from settings.json for this process.

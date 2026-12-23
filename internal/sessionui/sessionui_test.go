@@ -26,6 +26,8 @@ type fakeServer struct {
 	noFolder []bool
 	auto     map[string]bool
 	refuse   error
+	added    int
+	host     []bool
 }
 
 func newFakeServer() *fakeServer {
@@ -117,6 +119,17 @@ func (f *fakeServer) SetApproval(_ context.Context, id string, auto bool) error 
 }
 
 func (f *fakeServer) ConsoleURL(id string) string { return f.target.Address + "/sessions/" + id }
+
+func (f *fakeServer) InstallAgents(context.Context) error {
+	f.added++
+	f.agents = append(f.agents, Agent{Name: "researcher"})
+	return nil
+}
+
+func (f *fakeServer) SetHostTools(host bool) error {
+	f.host = append(f.host, host)
+	return nil
+}
 
 func (f *fakeServer) ConsolePage(path string) string { return f.target.Address + path }
 

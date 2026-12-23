@@ -133,6 +133,8 @@ type (
 		stop string
 		// stopping says the notice holds only while something works.
 		stopping bool
+		// agents says the workspace's agents changed.
+		agents bool
 		// question is the question an answer was for.
 		question string
 	}
@@ -172,6 +174,9 @@ type model struct {
 	// noFolder is whether the open session, or the next one when none is
 	// open, was kept from the current directory.
 	noFolder bool
+	// hostTools is where tools run from the local server's next start, once
+	// the person changed it.
+	hostTools *bool
 
 	menu  menu
 	later map[string]bool
@@ -600,7 +605,7 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.creating, m.sending = false, ""
 		m.contextGen++
 		m.pending = 0
-		m.o.Backend = msg.backend
+		m.o.Backend, m.hostTools = msg.backend, nil
 		m.agents = nil
 		m.paint.hues, m.paint.names = map[string]float64{}, map[string]string{}
 		m.opened, m.focus, m.stopping = map[string]bool{}, "", map[string]bool{}
@@ -650,6 +655,9 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if msg.stopping {
 				m.stopNote = msg.notice
 			}
+		}
+		if msg.agents {
+			return m, m.load()
 		}
 		if msg.reload && m.sessionID != "" {
 			return m, m.open(m.sessionID)
@@ -907,7 +915,7 @@ func (m *model) dockKey(q Question, msg Message, key string) (tea.Cmd, bool) {
 // slash, agents after an @.
 func (m *model) refreshMenu() {
 	text := m.input.Value()
-	if m.menu.kind == menuAgents || m.menu.kind == menuLead || m.menu.kind == menuConfig || m.menu.kind == menuSessions || m.menu.kind == menuContexts {
+	if m.menu.kind == menuAgents || m.menu.kind == menuInstall || m.menu.kind == menuLead || m.menu.kind == menuConfig || m.menu.kind == menuSessions || m.menu.kind == menuContexts {
 		if text == "" {
 			return
 		}
@@ -958,6 +966,8 @@ func (m *model) choose(it menuItem) tea.Cmd {
 		// The person asks for a subagent; the main agent brings it in.
 		m.input.SetValue("@" + it.value + " ")
 		m.input.CursorEnd()
+	case menuInstall:
+		return m.installAgents()
 	case menuLead:
 		m.chooseLead(it.value)
 	case menuSessions:
@@ -987,7 +997,8 @@ func (m *model) run(line string) tea.Cmd {
 	case "/agents":
 		team := m.subagents()
 		if len(team) == 0 {
-			m.notice = m.paint.name(m.lead()) + " works alone here. Add subagents at " + m.o.Backend.ConsolePage("/agent-store")
+			m.notice = m.paint.name(m.lead()) + " works alone here."
+			m.menu = menu{kind: menuInstall, items: []menuItem{{label: "Add the core agents", does: "writing, analysis, code and reviews", value: "core"}}}
 			return nil
 		}
 		m.menu = menu{kind: menuAgents, items: agentItems(team, "")}

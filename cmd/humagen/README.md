@@ -42,7 +42,7 @@ A bare `humagen` works on the server, so it exits with status 2 when given a fla
 | `catalog.json` | Your layer of the model catalog. |
 | `agents/` | Your agent definitions. |
 | `sessions/` | Sessions saved by `humagen agent run --session`. |
-| `humagen.yaml` | The local server's configuration, if you want one. `humagenctl setup` writes it. |
+| `humagen.yaml` | The local server's configuration, if you want one. `humagenctl setup` writes it, and `/config` writes its sandbox. |
 
 ```json
 {
@@ -95,9 +95,11 @@ humagen --context team           # use the team server for this run only
 | --- | --- |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY` | The model. |
 | `HUMAGEN_POSTGRES_URL` | Storage. Without it, sessions end when the server stops. |
-| Docker | The sandbox agents' tools run in. Without it, agents answer but their tools are off. |
+| Docker | The sandbox agents' tools run in. Without it, agents answer but their tools are off, unless `/config` has them run on this machine. |
 
 The welcome panel says what is missing and how to add it. A `humagen.yaml` in the settings folder, which `humagenctl setup` writes, still wins. Scripts are never asked and never install: they get the install command.
+
+A new local workspace, with no sessions and no agents of its own, also gets the Store's core agents: writing, analysis, code and reviews. In any other workspace without subagents, `/agents` offers them.
 
 ### One main agent
 
@@ -116,11 +118,13 @@ When the work is done, the item goes to your terminal's scrollback as one line f
 | Folder | `folder` | `share`, or `none` to keep your current directory from agents. |
 | Agents' work | `work` | `line`, or `open` to show every step. |
 
+**Tools run** is the local server's own setting, kept in `humagen.yaml`. By default tools run in a Docker sandbox. The other choice runs them as processes of this machine with your privileges, unprotected, so choose it for your own code only. It holds after `humagen server stop` and `humagen`, and sessions kept in memory end with that restart. A sandbox you set up in more detail in `humagen.yaml` is left alone.
+
 The other rows open the subagents, the model's page in the console, `/context` and the workspace's settings. Approvals, folder and main agent apply from the next session. `--agent` wins over `harness.agent`, and a server that lacks that agent uses its coordinator.
 
 ### Folder
 
-When the local server runs tools on this machine (`humagenctl start -sandbox=local`), agents work in your current directory: they read and change its files, and their tool approvals still apply. The welcome panel and the status line name the directory. With any other sandbox, and on a hosted server, agents work in the server's sandbox and never see your files. From the root or your home directory, `humagen` hands no directory to the agents.
+When the local server runs tools on this machine (`/config`, **Tools run**), agents work in your current directory: they read and change its files, and their tool approvals still apply. The welcome panel and the status line name the directory. With any other sandbox, and on a hosted server, agents work in the server's sandbox and never see your files. From the root or your home directory, `humagen` hands no directory to the agents.
 
 ### Keys
 

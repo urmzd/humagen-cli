@@ -3,9 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	humagenapi "github.com/urmzd/humagen/pkg/client"
 
@@ -21,6 +25,8 @@ type sessionBackend struct {
 	// workdir is the directory a local server's sessions work in: the
 	// current directory, unless it is the root or the home directory.
 	workdir string
+	// tokenEnv names the variable that holds the server's token, "" for none.
+	tokenEnv string
 }
 
 func newSessionBackend(ctx context.Context, sel selection) (*sessionBackend, error) {
@@ -42,7 +48,10 @@ func newSessionBackend(ctx context.Context, sel selection) (*sessionBackend, err
 	// A server that does not say whether it is ready is taken to be.
 	if me, err := sel.client.Me(ctx); err == nil && !me.Ready.OK {
 		b.target.NotReady = notReadyWords(me.Ready.Cause, b.target.Local)
+		b.target.NoModel = me.Ready.Cause == "no_provider"
 	}
+	b.target.HostTools = b.target.Local && sel.status.HostWorkdirs
+	b.tokenEnv = sel.target.TokenEnv
 	if b.target.Local && sel.status.HostWorkdirs {
 		b.workdir = localWorkdir()
 		b.target.Workdir = b.workdir
@@ -63,7 +72,7 @@ func notReadyWords(cause string, local bool) string {
 		return "The model's key cannot be read. Check it with /config, Model."
 	case "sandbox_down":
 		if local {
-			return "Agents answer, but their tools are off until Docker runs."
+			return "Agents answer, but their tools are off until Docker runs. Or have tools run on this machine, unprotected, with /config, Tools."
 		}
 		return "Agents answer, but this server's tools are off."
 	}
@@ -184,6 +193,66 @@ func (b *sessionBackend) ConsoleURL(id string) string {
 		return b.client.Console(false)
 	}
 	return b.base + "/sessions/" + id
+}
+
+// corePackage is the store's package of agents for everyday work.
+const corePackage = "core"
+
+// InstallAgents adds the store's core agents with the server's own command,
+// which is the store's client: pkg/client does not have one.
+func (b *sessionBackend) InstallAgents(ctx context.Context) error {
+	binary, err := exec.LookPath(serverBinary)
+	if err != nil {
+		return fmt.Errorf("%s is not installed here; add agents at %s", serverBinary, b.ConsolePage("/agent-store"))
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	token := ""
+	if b.tokenEnv != "" {
+		token = "env:" + b.tokenEnv
+	}
+	out, err := exec.CommandContext(ctx, binary, "store", "install", corePackage, "--server", b.base, "--token="+token).CombinedOutput() //nolint:gosec // fixed executable name and the context's own address
+	if err != nil {
+		words := strings.TrimSpace(string(out))
+		if words == "" {
+			words = err.Error()
+		}
+		return fmt.Errorf("could not add the core agents: %s", words)
+	}
+	return nil
+}
+
+// startAgents gives a new local workspace the core agents, so the main agent
+// has someone to bring in. A workspace with any session or agent of its own
+// is a person's, and is left as it is. A failure stops nothing: /agents
+// offers the same.
+func (b *sessionBackend) startAgents(ctx context.Context) {
+	if !b.target.Local {
+		return
+	}
+	agents, err := b.Agents(ctx)
+	if err != nil {
+		return
+	}
+	for _, a := range agents {
+		if !a.Coordinator {
+			return
+		}
+	}
+	page, err := b.client.Sessions(ctx, humagenapi.SessionQuery{Limit: 1})
+	if err != nil || len(page.Sessions) > 0 {
+		return
+	}
+	_ = b.InstallAgents(ctx)
+}
+
+// SetHostTools chooses where the local server runs agents' tools from its
+// next start.
+func (b *sessionBackend) SetHostTools(host bool) error {
+	if !b.target.Local {
+		return errors.New("a hosted server chooses where its tools run")
+	}
+	return saveHostTools(humagenHome(os.Getenv), host)
 }
 
 func (b *sessionBackend) ConsolePage(path string) string { return b.base + path }

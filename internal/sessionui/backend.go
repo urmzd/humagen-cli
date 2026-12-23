@@ -41,6 +41,11 @@ type Backend interface {
 	// ConsoleURL is the console address of a session, or of the workspace
 	// when id is empty.
 	ConsoleURL(id string) string
+	// InstallAgents adds the store's core agents to the workspace.
+	InstallAgents(ctx context.Context) error
+	// SetHostTools chooses where the local server runs agents' tools from
+	// its next start: on this machine, unprotected, or in its sandbox.
+	SetHostTools(host bool) error
 	// ConsolePage is the console address of a page, for example "/settings".
 	ConsolePage(path string) string
 }
@@ -81,6 +86,11 @@ type Target struct {
 	// NotReady says why the workspace's agents cannot answer yet, and what
 	// to do. Empty when they can.
 	NotReady string
+	// NoModel is true when what is missing is a model.
+	NoModel bool
+	// HostTools is true when the local server runs agents' tools as
+	// processes of this machine, outside a sandbox.
+	HostTools bool
 }
 
 // Context is a server the terminal can switch to.

@@ -320,3 +320,40 @@ func TestAParkedRunBringsItsQuestionUp(t *testing.T) {
 		t.Fatalf("read twice: %v", got)
 	}
 }
+
+func TestAWorkspaceWithNoSubagentsOffersThem(t *testing.T) {
+	f := newFakeServer()
+	f.agents = f.agents[:1]
+	m := testModel(f)
+	m.Update(run(t, m.load()))
+	m.run("/agents")
+	if m.menu.kind != menuInstall {
+		t.Fatalf("menu %+v", m.menu)
+	}
+	_, reload := m.Update(run(t, press(m, tea.KeyEnter)))
+	m.Update(run(t, reload))
+	if f.added != 1 || len(m.subagents()) != 1 {
+		t.Fatalf("added %d, subagents %v", f.added, m.subagents())
+	}
+}
+
+func TestToolsMoveOnlyOnALocalServerAndAfterARestart(t *testing.T) {
+	f := newFakeServer()
+	m := testModel(f)
+	m.configure(configTools)
+	if len(f.host) != 1 || !f.host[0] || !strings.Contains(m.notice, "restarts") {
+		t.Fatalf("asked %v, notice %q", f.host, m.notice)
+	}
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "unprotected · after a restart") {
+		t.Fatalf("/config does not say when it holds:\n%s", view)
+	}
+	m.configure(configTools)
+	if len(f.host) != 2 || f.host[1] || m.notice != "" {
+		t.Fatalf("asked %v, notice %q", f.host, m.notice)
+	}
+	f.target.Local = false
+	m.configure(configTools)
+	if len(f.host) != 2 {
+		t.Fatal("it changed a hosted server's tools")
+	}
+}

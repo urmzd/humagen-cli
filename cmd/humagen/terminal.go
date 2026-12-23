@@ -48,6 +48,7 @@ func openTerminal(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return authError(sel, err)
 	}
+	backend.startAgents(cmd.Context())
 	return sessionui.Run(cmd.Context(), sessionui.Options{
 		Backend:  backend,
 		Resume:   resume,
@@ -115,5 +116,6 @@ func switchServer(ctx context.Context, cmd *cobra.Command, name string) (session
 	if err != nil {
 		return nil, authError(sel, err)
 	}
+	b.startAgents(ctx)
 	return b, nil
 }
