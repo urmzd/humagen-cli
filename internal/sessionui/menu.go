@@ -19,6 +19,7 @@ var commands = []command{
 	{"/agents", "See the subagents, and ask for one"},
 	{"/config", "Define the harness: main agent, model, approvals, folder"},
 	{"/approvals", "Switch who decides tool calls: you or the approval agent"},
+	{"/compact", "Summarize this session's older messages"},
 	{"/context", "Switch to another server: local or hosted"},
 	{"/stop", "Stop the session's work"},
 	{"/web", "Open this session in the console"},

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -170,6 +171,19 @@ func (b *sessionBackend) Open(ctx context.Context, id string) (sessionui.Session
 func (b *sessionBackend) Send(ctx context.Context, id, text, agent string) (sessionui.Session, error) {
 	v, err := b.client.Send(ctx, id, humagenapi.MessageInput{Text: text, Agent: agent})
 	return serverSession(v), err
+}
+
+func (b *sessionBackend) Compact(ctx context.Context, id string) (bool, error) {
+	asked, err := b.client.Compact(ctx, id)
+	// A conflict is the server's answer, not a failure: its words, without
+	// the status they came with.
+	var refused *humagenapi.StatusError
+	if errors.As(err, &refused) && refused.Code == http.StatusConflict {
+		if _, words, ok := strings.Cut(refused.Status, ": "); ok && words != "" {
+			return false, errors.New(strings.ToUpper(words[:1]) + words[1:] + ".")
+		}
+	}
+	return asked.Status == "working", err
 }
 
 func (b *sessionBackend) Stop(ctx context.Context, id string) error {

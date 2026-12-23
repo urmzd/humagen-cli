@@ -38,6 +38,9 @@ type Backend interface {
 	// SetApproval sets who decides tool calls in the session: the person
 	// (false) or the workspace's approval agent (true).
 	SetApproval(ctx context.Context, id string, auto bool) error
+	// Compact asks for the session's older messages to be summarized. It
+	// reports whether the turn at work does it; if not, the next turn does.
+	Compact(ctx context.Context, id string) (now bool, err error)
 	// ConsoleURL is the console address of a session, or of the workspace
 	// when id is empty.
 	ConsoleURL(id string) string

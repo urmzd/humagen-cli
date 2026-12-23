@@ -132,7 +132,7 @@ When the local server runs tools on this machine (`/config`, **Tools run**), age
 | --- | --- |
 | `enter` | Send. `alt+enter` adds a line. |
 | `@` | Complete a subagent's name. The main agent brings it in. |
-| `/` | Complete a command: `/new`, `/sessions`, `/agents`, `/config`, `/approvals`, `/context`, `/stop`, `/web`, `/help`, `/quit`. `/context` switches this terminal to another saved server. `/sessions` lists those that need you first. |
+| `/` | Complete a command: `/new`, `/sessions`, `/agents`, `/config`, `/approvals`, `/compact`, `/context`, `/stop`, `/web`, `/help`, `/quit`. `/context` switches this terminal to another saved server. `/compact` has a long session's older messages summarized for the agents, and you keep every message. `/sessions` lists those that need you first. |
 | `tab`, `enter` | Pick the main agent or a subagent and open or close its work. `ctrl+o` opens or closes all work. |
 | `x` | Stop the picked subagent alone. The others go on, and the main agent hears what it had said. |
 | `shift+tab` | Switch who decides tool calls: you, or the workspace's approval agent. |
