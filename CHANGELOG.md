@@ -1,5 +1,27 @@
 # Changelog
 
+<!-- sr:release 0.5.0 -->
+## 0.5.0 (2026-12-24)
+
+### Features
+
+- one main agent with its subagents, and /config in place of setup (#30) ([c6806af](https://github.com/urmzd/humagen-cli/commit/c6806af325f1efe631257ecd5bdb12d10ef157a9))
+
+### Misc
+
+- **deps**: bump github.com/gofrs/flock from 0.12.1 to 0.13.2 (#29) ([022b3b9](https://github.com/urmzd/humagen-cli/commit/022b3b9e25ccdd42496b30d994754714fae88cde))
+- **deps**: bump golang.org/x/term from 0.48.0 to 0.49.0 (#27) ([0cab1f2](https://github.com/urmzd/humagen-cli/commit/0cab1f2c03ea0e54cfb1cbc0b0501fe9d5fce2ed))
+- **deps**: bump github.com/urmzd/humagen from 0.293.1 to 0.311.6 (#28) ([4bf0536](https://github.com/urmzd/humagen-cli/commit/4bf0536865e6d143347fac53c48a3359698ae223))
+- repair CLI and MCP references after the SDK split (#25) ([835af92](https://github.com/urmzd/humagen-cli/commit/835af926d22712c92180f0940236f688af9ae7b9))
+- **deps**: bump github.com/urmzd/humagen-sdk from 0.80.1-0.20261211221339-177810b82666 to 0.81.0 (#22) ([91a91b9](https://github.com/urmzd/humagen-cli/commit/91a91b99573b3747807b5db05127a2f020798499))
+- **deps**: bump github.com/charmbracelet/x/ansi from 0.11.6 to 0.12.1 (#23) ([52f18a3](https://github.com/urmzd/humagen-cli/commit/52f18a3f393fa0d0c60f07a5187e32b2b2de41dc))
+- **deps**: bump github.com/lucasb-eyer/go-colorful from 1.3.0 to 1.4.1 (#24) ([19b7730](https://github.com/urmzd/humagen-cli/commit/19b7730c6bfd224c6166e27afebbacfb465b219e))
+- **deps**: bump github.com/charmbracelet/bubbletea (#21) ([a9bd6e4](https://github.com/urmzd/humagen-cli/commit/a9bd6e439f034a5debb408384bebdddd15b8084c))
+- **deps**: bump github.com/modelcontextprotocol/go-sdk (#20) ([6a2684a](https://github.com/urmzd/humagen-cli/commit/6a2684a4e86db2eee2041f3335a5a3a4b034c590))
+
+[Full Changelog](https://github.com/urmzd/humagen-cli/compare/v0.4.0...v0.5.0)
+
+
 <!-- sr:release 0.4.0 -->
 ## 0.4.0 (2026-12-14)
 
