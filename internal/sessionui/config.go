@@ -2,6 +2,7 @@ package sessionui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -53,6 +54,11 @@ func (m *model) coordinator() string {
 			return a.Name
 		}
 	}
+	// A workspace may have agents of its own and no coordinator: the server
+	// then has the first of them answer.
+	if len(m.agents) > 0 && !slices.ContainsFunc(m.agents, func(a Agent) bool { return a.Name == "humagen" }) {
+		return m.agents[0].Name
+	}
 	return "humagen"
 }
 
@@ -84,7 +90,14 @@ func (m *model) configItems() []menuItem {
 	if t.NoModel {
 		model = "none yet"
 	}
+	main := m.paint.name(lead)
+	if t.NoAgent {
+		main = "none yet · enter adds the coordinator"
+	}
 	team := "none yet · enter adds some"
+	if t.NoAgent {
+		team = "none yet"
+	}
 	if n := len(m.subagents()); n == 1 {
 		team = "1 agent"
 	} else if n > 1 {
@@ -120,7 +133,7 @@ func (m *model) configItems() []menuItem {
 		work = "every step"
 	}
 	return []menuItem{
-		{label: "Main agent", does: m.paint.name(lead), value: configAgent},
+		{label: "Main agent", does: main, value: configAgent},
 		{label: "Subagents", does: team, value: configTeam},
 		{label: "Model", does: model, value: configModel},
 		{label: "Approvals", does: approvals, value: configApprovals},
@@ -144,6 +157,10 @@ func (m *model) configure(row string) tea.Cmd {
 	h := m.harness
 	switch row {
 	case configAgent:
+		if m.o.Backend.Target().NoAgent {
+			m.menu.close()
+			return m.run("/agents")
+		}
 		if len(m.agents) == 0 {
 			m.notice = "This workspace lists no agents."
 			return nil
@@ -206,15 +223,19 @@ func (m *model) toggleTools() {
 	}
 }
 
-// installAgents adds the store's core agents and lists the agents again.
+// installAgents adds built-in agents and lists the agents again.
 func (m *model) installAgents() tea.Cmd {
 	m.pending++
 	m.notice = "Adding agents."
+	added := "Added. The main agent can bring them in from your next message."
+	if m.o.Backend.Target().NoAgent {
+		added = "Added. The coordinator answers your next message."
+	}
 	return m.serverCommand(false, func(backend Backend) tea.Msg {
 		if err := backend.InstallAgents(m.ctx); err != nil {
 			return doneMsg{err: err}
 		}
-		return doneMsg{notice: "Added. The main agent can bring them in from your next message.", agents: true}
+		return doneMsg{notice: added, agents: true}
 	})
 }
 
