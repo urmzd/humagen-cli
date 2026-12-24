@@ -165,3 +165,32 @@ func TestOnlyANewLocalWorkspaceGetsTheCoreAgents(t *testing.T) {
 		})
 	}
 }
+
+func TestCompactSaysWhenOrWhyNotInTheServersWords(t *testing.T) {
+	code, body := http.StatusOK, `{"status":"working"}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/sessions/s1/compact" {
+			t.Errorf("request = %s %s", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(server.Close)
+	client, err := humagenapi.New(server.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &sessionBackend{client: client}
+	if now, err := b.Compact(t.Context(), "s1"); err != nil || !now {
+		t.Fatalf("a working turn: %v, %v", now, err)
+	}
+	body = `{"status":"next"}`
+	if now, err := b.Compact(t.Context(), "s1"); err != nil || now {
+		t.Fatalf("no turn at work: %v, %v", now, err)
+	}
+	code, body = http.StatusConflict, `{"detail":"there is nothing in this session to compact now"}`
+	if _, err := b.Compact(t.Context(), "s1"); err == nil || err.Error() != "There is nothing in this session to compact now." {
+		t.Fatalf("refused: %v", err)
+	}
+}

@@ -376,6 +376,27 @@ func (m *model) stop() tea.Cmd {
 	})
 }
 
+// compact asks the server to summarize the session's older messages. The
+// person keeps every message; only what the agents read gets shorter.
+func (m *model) compact() tea.Cmd {
+	id := m.sessionID
+	if id == "" {
+		m.notice = "There is nothing to compact yet."
+		return nil
+	}
+	m.pending++
+	return m.serverCommand(true, func(backend Backend) tea.Msg {
+		now, err := backend.Compact(m.ctx, id)
+		if err != nil {
+			return doneMsg{err: err}
+		}
+		if now {
+			return doneMsg{notice: "Compacting during this answer."}
+		}
+		return doneMsg{notice: "Compacting before the next answer."}
+	})
+}
+
 func (m *model) toggleApproval() tea.Cmd {
 	if m.sessionID == "" {
 		m.autoApproval = !m.autoApproval
@@ -1008,6 +1029,8 @@ func (m *model) run(line string) tea.Cmd {
 		return nil
 	case "/approvals":
 		return m.toggleApproval()
+	case "/compact":
+		return m.compact()
 	case "/context":
 		if m.o.Contexts == nil || m.o.Switch == nil {
 			m.notice = "This terminal cannot switch servers."

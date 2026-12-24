@@ -3,6 +3,7 @@ package sessionui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"strings"
 	"sync"
@@ -15,19 +16,20 @@ import (
 
 // fakeServer is an in-memory Backend that records what the terminal asked.
 type fakeServer struct {
-	mu       sync.Mutex
-	target   Target
-	agents   []Agent
-	sessions map[string]Session
-	created  []string
-	sent     []string
-	stopped  []string
-	answers  []Answer
-	noFolder []bool
-	auto     map[string]bool
-	refuse   error
-	added    int
-	host     []bool
+	mu        sync.Mutex
+	target    Target
+	agents    []Agent
+	sessions  map[string]Session
+	created   []string
+	sent      []string
+	stopped   []string
+	answers   []Answer
+	noFolder  []bool
+	auto      map[string]bool
+	refuse    error
+	added     int
+	compacted []string
+	host      []bool
 }
 
 func newFakeServer() *fakeServer {
@@ -119,6 +121,14 @@ func (f *fakeServer) SetApproval(_ context.Context, id string, auto bool) error 
 }
 
 func (f *fakeServer) ConsoleURL(id string) string { return f.target.Address + "/sessions/" + id }
+
+func (f *fakeServer) Compact(_ context.Context, id string) (bool, error) {
+	if f.refuse != nil {
+		return false, f.refuse
+	}
+	f.compacted = append(f.compacted, id)
+	return f.sessions[id].Status == statusWorking, nil
+}
 
 func (f *fakeServer) InstallAgents(context.Context) error {
 	f.added++
@@ -411,5 +421,30 @@ func TestLatestContextSelectionWins(t *testing.T) {
 				t.Fatalf("selected %s, active %s, pending %d", latest, got, m.pending)
 			}
 		})
+	}
+}
+
+func TestCompactAsksForThisSessionAndSaysWhen(t *testing.T) {
+	f := newFakeServer()
+	m := testModel(f)
+	if cmd := m.run("/compact"); cmd != nil || !strings.Contains(m.notice, "nothing to compact") {
+		t.Fatalf("before a session: notice %q", m.notice)
+	}
+	for status, want := range map[string]string{statusWorking: "during this answer", statusDone: "before the next answer"} {
+		s := Session{Summary: Summary{ID: "s1", Status: status}}
+		f.sessions["s1"] = s
+		m.Update(openedMsg{session: s})
+		m.Update(run(t, m.run("/compact")))
+		if !strings.Contains(m.notice, want) {
+			t.Fatalf("%s: notice %q, want %q", status, m.notice, want)
+		}
+	}
+	if len(f.compacted) != 2 || f.compacted[0] != "s1" {
+		t.Fatalf("compacted %v", f.compacted)
+	}
+	f.refuse = errors.New("there is nothing in this session to compact now")
+	m.Update(run(t, m.run("/compact")))
+	if !strings.Contains(m.notice, "nothing in this session") || m.pending != 0 {
+		t.Fatalf("refused: notice %q, pending %d", m.notice, m.pending)
 	}
 }
