@@ -391,9 +391,9 @@ func (m *model) compact() tea.Cmd {
 			return doneMsg{err: err}
 		}
 		if now {
-			return doneMsg{notice: "Older messages are summarized during this answer."}
+			return doneMsg{notice: "Compacting during this answer."}
 		}
-		return doneMsg{notice: "Older messages are summarized before the next answer."}
+		return doneMsg{notice: "Compacting before the next answer."}
 	})
 }
 

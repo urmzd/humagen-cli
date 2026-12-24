@@ -15,7 +15,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
-	github.com/urmzd/humagen v0.330.1-0.20261223234844-31cf1ee808b2
+	github.com/urmzd/humagen v0.331.0
 	github.com/urmzd/humagen-sdk v0.90.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/term v0.49.0
