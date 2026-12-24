@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.6.0 -->
+## 0.6.0 (2026-12-24)
+
+### Features
+
+- /compact summarizes a long session's older messages (#31) ([ce2f83c](https://github.com/urmzd/humagen-cli/commit/ce2f83c293970d89266c7e45f76482ff50c5b0d0))
+
+[Full Changelog](https://github.com/urmzd/humagen-cli/compare/v0.5.0...v0.6.0)
+
+
 <!-- sr:release 0.5.0 -->
 ## 0.5.0 (2026-12-24)
 
