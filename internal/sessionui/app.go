@@ -1019,7 +1019,12 @@ func (m *model) run(line string) tea.Cmd {
 		team := m.subagents()
 		if len(team) == 0 {
 			m.notice = m.paint.name(m.lead()) + " works alone here."
-			m.menu = menu{kind: menuInstall, items: []menuItem{{label: "Add the core agents", does: "writing, analysis, code and reviews", value: "core"}}}
+			item := menuItem{label: "Add built-in agents", does: "writing, analysis, code and reviews", value: "core"}
+			if m.o.Backend.Target().NoAgent {
+				m.notice = "No agent yet."
+				item = menuItem{label: "Add the coordinator", does: "answers you, and helps set up the rest", value: "coordinator"}
+			}
+			m.menu = menu{kind: menuInstall, items: []menuItem{item}}
 			return nil
 		}
 		m.menu = menu{kind: menuAgents, items: agentItems(team, "")}

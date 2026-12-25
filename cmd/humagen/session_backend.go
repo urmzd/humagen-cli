@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	humagenapi "github.com/urmzd/humagen/pkg/client"
@@ -21,8 +23,10 @@ import (
 // server's own client.
 type sessionBackend struct {
 	client *humagenapi.Client
-	target sessionui.Target
 	base   string
+	// mu guards target, which adding the first agent changes.
+	mu     sync.Mutex
+	target sessionui.Target
 	// workdir is the directory a local server's sessions work in: the
 	// current directory, unless it is the root or the home directory.
 	workdir string
@@ -46,11 +50,7 @@ func newSessionBackend(ctx context.Context, sel selection) (*sessionBackend, err
 			Local:     sel.name == "local",
 		},
 	}
-	// A server that does not say whether it is ready is taken to be.
-	if me, err := sel.client.Me(ctx); err == nil && !me.Ready.OK {
-		b.target.NotReady = notReadyWords(me.Ready.Cause, b.target.Local)
-		b.target.NoModel = me.Ready.Cause == "no_provider"
-	}
+	b.readReadiness(ctx)
 	b.target.HostTools = b.target.Local && sel.status.HostWorkdirs
 	b.tokenEnv = sel.target.TokenEnv
 	if b.target.Local && sel.status.HostWorkdirs {
@@ -58,6 +58,28 @@ func newSessionBackend(ctx context.Context, sel selection) (*sessionBackend, err
 		b.target.Workdir = b.workdir
 	}
 	return b, nil
+}
+
+// readReadiness notes whether the workspace's agents can answer, and what is
+// missing. A server that does not say is taken to be ready.
+func (b *sessionBackend) readReadiness(ctx context.Context) {
+	me, err := b.client.Me(ctx)
+	if err != nil {
+		return
+	}
+	noAgent := !me.Ready.OK && me.Ready.Cause == "no_agents"
+	if !me.Ready.OK && me.Ready.Cause == "no_provider" {
+		// The server names the model first. The agent may be missing too.
+		agents, err := b.Agents(ctx)
+		noAgent = err == nil && len(agents) == 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.target.NotReady, b.target.NoModel, b.target.NoAgent = "", false, noAgent
+	if !me.Ready.OK {
+		b.target.NotReady = notReadyWords(me.Ready.Cause, b.target.Local)
+		b.target.NoModel = me.Ready.Cause == "no_provider"
+	}
 }
 
 // notReadyWords says why agents cannot answer, by the server's cause, and
@@ -69,6 +91,8 @@ func notReadyWords(cause string, local bool) string {
 			return "No model yet. Set ANTHROPIC_API_KEY, OPENAI_API_KEY or GOOGLE_API_KEY, run humagen server stop, then humagen. Or add a key with /config, Model."
 		}
 		return "This workspace has no model yet. An admin can add one with /config, Model."
+	case "no_agents":
+		return "No agent yet. Type /agents to add the coordinator, or make your own in the console."
 	case "key_unreadable":
 		return "The model's key cannot be read. Check it with /config, Model."
 	case "sandbox_down":
@@ -101,7 +125,11 @@ func localWorkdir() string {
 	return dir
 }
 
-func (b *sessionBackend) Target() sessionui.Target { return b.target }
+func (b *sessionBackend) Target() sessionui.Target {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.target
+}
 
 // Platform roles take no work from people, so the terminal does not offer
 // them as agents to talk to. Servers name them by job or, since jobs became
@@ -209,55 +237,84 @@ func (b *sessionBackend) ConsoleURL(id string) string {
 	return b.base + "/sessions/" + id
 }
 
-// corePackage is the store's package of agents for everyday work.
+// corePackage is the built-in agents for everyday work, by the name every
+// server knows them under.
 const corePackage = "core"
 
-// InstallAgents adds the store's core agents with the server's own command,
-// which is the store's client: pkg/client does not have one.
+// InstallAgents adds built-in agents with the server's own command, which is
+// their client: pkg/client does not have one. A workspace with no agent gets
+// the coordinator and the agents recommended with it. One that has its
+// coordinator gets those for everyday work.
 func (b *sessionBackend) InstallAgents(ctx context.Context) error {
-	binary, err := exec.LookPath(serverBinary)
-	if err != nil {
-		return fmt.Errorf("%s is not installed here; add agents at %s", serverBinary, b.ConsolePage("/agent-store"))
-	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	if !b.Target().NoAgent {
+		_, err := b.serverCommand(ctx, "store", "install", corePackage)
+		return err
+	}
+	names, err := b.firstAgents(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := b.serverCommand(ctx, append([]string{"builtin", "install"}, names...)...); err != nil {
+		return err
+	}
+	b.readReadiness(ctx)
+	return nil
+}
+
+// firstAgents names the built-in coordinator and the agents recommended with
+// it, as the server lists them.
+func (b *sessionBackend) firstAgents(ctx context.Context) ([]string, error) {
+	out, err := b.serverCommand(ctx, "builtin", "list", "--json")
+	if err != nil {
+		return nil, err
+	}
+	var listed struct {
+		Packages []struct {
+			Agents []struct{ Name, Part string }
+		}
+	}
+	if err := json.Unmarshal(out, &listed); err != nil {
+		return nil, fmt.Errorf("could not read the built-in agents: %w", err)
+	}
+	var names []string
+	for _, p := range listed.Packages {
+		for _, a := range p.Agents {
+			if a.Part == "coordinator" || a.Part == "recommended" {
+				names = append(names, a.Name)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return nil, fmt.Errorf("this server has no built-in agents; make one at %s", b.ConsolePage("/agents/new"))
+	}
+	return names, nil
+}
+
+// serverCommand runs one of humagenctl's commands on this context's server.
+func (b *sessionBackend) serverCommand(ctx context.Context, args ...string) ([]byte, error) {
+	binary, err := exec.LookPath(serverBinary)
+	if err != nil {
+		return nil, fmt.Errorf("%s is not installed here; add agents at %s", serverBinary, b.ConsolePage("/agent-store"))
+	}
 	token := ""
 	if b.tokenEnv != "" {
 		token = "env:" + b.tokenEnv
 	}
-	out, err := exec.CommandContext(ctx, binary, "store", "install", corePackage, "--server", b.base, "--token="+token).CombinedOutput() //nolint:gosec // fixed executable name and the context's own address
+	args = append(args, "--server", b.base, "--token="+token)
+	var said bytes.Buffer
+	cmd := exec.CommandContext(ctx, binary, args...) //nolint:gosec // fixed executable name and the context's own address
+	cmd.Stderr = &said
+	out, err := cmd.Output()
 	if err != nil {
-		words := strings.TrimSpace(string(out))
+		words := strings.TrimSpace(said.String())
 		if words == "" {
 			words = err.Error()
 		}
-		return fmt.Errorf("could not add the core agents: %s", words)
+		return nil, fmt.Errorf("could not add agents: %s", words)
 	}
-	return nil
-}
-
-// startAgents gives a new local workspace the core agents, so the main agent
-// has someone to bring in. A workspace with any session or agent of its own
-// is a person's, and is left as it is. A failure stops nothing: /agents
-// offers the same.
-func (b *sessionBackend) startAgents(ctx context.Context) {
-	if !b.target.Local {
-		return
-	}
-	agents, err := b.Agents(ctx)
-	if err != nil {
-		return
-	}
-	for _, a := range agents {
-		if !a.Coordinator {
-			return
-		}
-	}
-	page, err := b.client.Sessions(ctx, humagenapi.SessionQuery{Limit: 1})
-	if err != nil || len(page.Sessions) > 0 {
-		return
-	}
-	_ = b.InstallAgents(ctx)
+	return out, nil
 }
 
 // SetHostTools chooses where the local server runs agents' tools from its

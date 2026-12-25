@@ -82,12 +82,19 @@ func TestRemoteContextAndOfflineHelp(t *testing.T) {
 // returned file and exits without serving.
 func fakeServerBinary(t *testing.T) string {
 	t.Helper()
+	return fakeServerCommand(t, "exit 1")
+}
+
+// fakeServerCommand puts a humagenctl on PATH that notes its arguments in the
+// file it returns, then does what body says.
+func fakeServerCommand(t *testing.T, body string) string {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake humagenctl is a shell script")
 	}
 	bin := t.TempDir()
 	calls := filepath.Join(t.TempDir(), "calls")
-	script := "#!/bin/sh\necho \"$*\" >> '" + calls + "'\nexit 1\n"
+	script := "#!/bin/sh\necho \"$*\" >> '" + calls + "'\n" + body + "\n"
 	if err := os.WriteFile(filepath.Join(bin, "humagenctl"), []byte(script), 0700); err != nil { //nolint:gosec // test script in a private temp directory
 		t.Fatal(err)
 	}

@@ -337,6 +337,34 @@ func TestAWorkspaceWithNoSubagentsOffersThem(t *testing.T) {
 	}
 }
 
+// A workspace with no agent says so, in /config and in /agents, and offers
+// the coordinator from both.
+func TestAWorkspaceWithNoAgentOffersTheCoordinator(t *testing.T) {
+	f := newFakeServer()
+	f.agents, f.target.NoAgent, f.target.NotReady = nil, true, "No agent yet."
+	m := testModel(f)
+	m.Update(run(t, m.load()))
+	m.openConfig(0)
+	if got := m.menu.items[0].does; got != "none yet · enter adds the coordinator" {
+		t.Fatalf("main agent row = %q", got)
+	}
+	m.configure(configAgent)
+	if m.menu.kind != menuInstall || m.menu.items[0].label != "Add the coordinator" || m.notice != "No agent yet." {
+		t.Fatalf("menu = %+v, notice = %q", m.menu, m.notice)
+	}
+}
+
+// With agents of its own and no coordinator, the first of them leads.
+func TestAnAgentOfTheWorkspacesOwnLeadsWithNoCoordinator(t *testing.T) {
+	f := newFakeServer()
+	f.agents = []Agent{{Name: "scout", Display: "Scout"}, {Name: "scribe", Display: "Scribe"}}
+	m := testModel(f)
+	m.Update(run(t, m.load()))
+	if got := m.lead(); got != "scout" {
+		t.Fatalf("lead = %q", got)
+	}
+}
+
 func TestToolsMoveOnlyOnALocalServerAndAfterARestart(t *testing.T) {
 	f := newFakeServer()
 	m := testModel(f)

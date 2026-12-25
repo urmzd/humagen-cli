@@ -41,6 +41,10 @@ func TestCreateSessionSendsWorkdirOnlyToACapableLocalServer(t *testing.T) {
 					_, _ = io.WriteString(w, `{"ready":{"ok":false,"cause":"no_provider"}}`)
 					return
 				}
+				if r.Method == http.MethodGet && r.URL.Path == "/api/v1/agents" {
+					_, _ = io.WriteString(w, `{"agents":[{"spec":{"name":"humagen"}}]}`)
+					return
+				}
 				if r.Method != http.MethodPost || r.URL.Path != "/api/v1/sessions" {
 					t.Errorf("request = %s %s, want POST /api/v1/sessions", r.Method, r.URL.Path)
 					http.NotFound(w, r)
@@ -125,25 +129,33 @@ func TestAgentsLeaveOutPlatformHelpers(t *testing.T) {
 	}
 }
 
-func TestOnlyANewLocalWorkspaceGetsTheCoreAgents(t *testing.T) {
+// A workspace has the agents someone chose: opening it adds none, and asking
+// for some in one with none adds the coordinator and those recommended with
+// it, whatever the server calls them.
+func TestAWorkspaceWithNoAgentGetsItsCoordinatorWhenAsked(t *testing.T) {
 	for _, tc := range []struct {
-		name, context, agents, sessions string
-		want                            bool
+		name, cause, agents, want string
 	}{
-		{"new local", "local", "", "", true},
-		{"hosted", "team", "", "", false},
-		{"has an agent", "local", `,{"spec":{"name":"scout"}}`, "", false},
-		{"has a session", "local", "", `{"id":"s1"}`, false},
+		{"none yet", "no_agents", "", "builtin install acme-bot approver"},
+		{"no model either", "no_provider", "", "builtin install acme-bot approver"},
+		{"has its coordinator", "", `{"spec":{"name":"humagen"}}`, "store install core"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			calls := fakeServerBinary(t)
+			calls := fakeServerCommand(t, `[ "$2" = list ] && echo '{"packages":[{"agents":[{"name":"acme-bot","part":"coordinator"},{"name":"writer","part":"optional"},{"name":"approver","part":"recommended"}]}]}'
+exit 0`)
+			ready := tc.cause == ""
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				switch r.URL.Path {
+				case "/api/v1/me":
+					raw, _ := os.ReadFile(calls)
+					if ready || strings.Contains(string(raw), " install ") {
+						_, _ = io.WriteString(w, `{"ready":{"ok":true}}`)
+						return
+					}
+					_, _ = io.WriteString(w, `{"ready":{"ok":false,"cause":"`+tc.cause+`"}}`)
 				case "/api/v1/agents":
-					_, _ = io.WriteString(w, `{"agents":[{"spec":{"name":"humagen"}}`+tc.agents+`],"builtin":["humagen"],"jobs":{"humagen":"coordinator"}}`)
-				case "/api/v1/sessions":
-					_, _ = io.WriteString(w, `{"sessions":[`+tc.sessions+`]}`)
+					_, _ = io.WriteString(w, `{"agents":[`+tc.agents+`]}`)
 				default:
 					_, _ = io.WriteString(w, "{}")
 				}
@@ -153,14 +165,25 @@ func TestOnlyANewLocalWorkspaceGetsTheCoreAgents(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			backend, err := newSessionBackend(t.Context(), selection{client: client, name: tc.context, target: serverTarget{URL: server.URL}})
+			backend, err := newSessionBackend(t.Context(), selection{client: client, name: "local", target: serverTarget{URL: server.URL}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			backend.startAgents(t.Context())
+			if got := backend.Target(); got.NoAgent == ready || (got.NotReady == "") != ready {
+				t.Fatalf("target before = %+v", got)
+			}
+			if raw, _ := os.ReadFile(calls); len(raw) > 0 {
+				t.Fatalf("agents were added before anyone asked: %q", raw)
+			}
+			if err := backend.InstallAgents(t.Context()); err != nil {
+				t.Fatal(err)
+			}
 			raw, _ := os.ReadFile(calls)
-			if got := strings.Contains(string(raw), "store install core --server "+server.URL); got != tc.want {
-				t.Fatalf("installed = %v, want %v; humagenctl calls: %q", got, tc.want, raw)
+			if !strings.Contains(string(raw), tc.want+" --server "+server.URL) {
+				t.Fatalf("humagenctl calls = %q, want %q", raw, tc.want)
+			}
+			if got := backend.Target(); got.NoAgent || got.NotReady != "" {
+				t.Fatalf("target after = %+v", got)
 			}
 		})
 	}
