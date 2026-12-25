@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.7.0 -->
+## 0.7.0 (2026-12-25)
+
+### Features
+
+- offer the coordinator to a workspace with no agent (#32) ([32c1f54](https://github.com/urmzd/humagen-cli/commit/32c1f543992f82396ae77dd55cee222b890c58d0))
+
+[Full Changelog](https://github.com/urmzd/humagen-cli/compare/v0.6.0...v0.7.0)
+
+
 <!-- sr:release 0.6.0 -->
 ## 0.6.0 (2026-12-24)
 
