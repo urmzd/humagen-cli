@@ -312,7 +312,7 @@ func (m *model) submit(text string) tea.Cmd {
 	}
 	m.creating = m.sessionID == ""
 	m.pending++
-	m.sending, m.sentAfter = text, ""
+	m.sending, m.sentAfter = SkillShown(text), ""
 	if n := len(m.tr.session.Messages); n > 0 {
 		m.sentAfter = m.tr.session.Messages[n-1].ID
 	}
@@ -798,13 +798,19 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.input.Reset()
 			return m, m.answer(qm, q, Answer{Action: "reply", Text: strings.TrimSpace(text)})
 		}
-		if m.creating && !strings.HasPrefix(strings.TrimSpace(text), "/") {
+		if unknownCommand(text) {
+			// The words stay in the input, to be put right.
+			m.notice = "Unknown command " + firstWord(text) + ". Type / to see the commands."
+			return m, nil
+		}
+		command := isCommand(firstWord(text))
+		if m.creating && !command {
 			return m, m.submit(text)
 		}
 		m.input.Reset()
 		m.input.SetHeight(1)
 		m.notice = ""
-		if strings.HasPrefix(strings.TrimSpace(text), "/") {
+		if command {
 			return m, m.run(strings.TrimSpace(text))
 		}
 		return m, m.submit(text)
@@ -1001,8 +1007,7 @@ func (m *model) choose(it menuItem) tea.Cmd {
 
 // run runs a slash command.
 func (m *model) run(line string) tea.Cmd {
-	name, _, _ := strings.Cut(line, " ")
-	switch name {
+	switch firstWord(line) {
 	case "/new":
 		m.closeStream()
 		m.tr.reset()
@@ -1070,7 +1075,6 @@ func (m *model) run(line string) tea.Cmd {
 	case "/quit", "/exit":
 		return tea.Quit
 	}
-	m.notice = "Unknown command " + name + ". Type / to see the commands."
 	return nil
 }
 

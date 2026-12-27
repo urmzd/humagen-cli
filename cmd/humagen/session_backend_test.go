@@ -217,3 +217,57 @@ func TestCompactSaysWhenOrWhyNotInTheServersWords(t *testing.T) {
 		t.Fatalf("refused: %v", err)
 	}
 }
+
+// The server reads a mistyped /<name> as plain text and refuses a mistyped
+// $<name>, so a skill is sent as $<name> and shown as /<name>.
+func TestASkillIsSentSoThatATypoIsRefused(t *testing.T) {
+	code, body, sent := http.StatusOK, `{"id":"s1","messages":[
+		{"id":"m1","author":{"kind":"person","name":"ada"},"parts":[{"type":"text","text":"$review the launch"}]},
+		{"id":"m2","author":{"kind":"agent","name":"humagen"},"parts":[{"type":"text","text":"$review is a skill"}]}]}`, ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Text string `json:"text"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		sent = in.Text
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(server.Close)
+	client, err := humagenapi.New(server.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &sessionBackend{client: client}
+	for in, want := range map[string]string{
+		"/review the launch":    "$review the launch",
+		"/tmp/x is full":        "/tmp/x is full",
+		"please /review this":   "please /review this",
+		"$review the launch":    "$review the launch",
+		"what does /review do?": "what does /review do?",
+		"/review\nthe launch":   "$review\nthe launch",
+	} {
+		s, err := b.Send(t.Context(), "s1", in, "")
+		if err != nil || sent != want {
+			t.Errorf("Send(%q) sent %q, %v; want %q", in, sent, err, want)
+		}
+		if s.Messages[0].Text != "/review the launch" || s.Messages[1].Text != "$review is a skill" {
+			t.Errorf("shown %q and %q", s.Messages[0].Text, s.Messages[1].Text)
+		}
+		if _, err := b.Create(t.Context(), sessionui.NewSession{Text: in}); err != nil || sent != want {
+			t.Errorf("Create(%q) sent %q, %v; want %q", in, sent, err, want)
+		}
+	}
+	code = http.StatusBadRequest
+	for _, detail := range []string{"threads: invalid: No agent or person named @reveiw", "threads: invalid: there is no skill called reveiw"} {
+		body = `{"detail":"` + detail + `"}`
+		if _, err := b.Send(t.Context(), "s1", "/reveiw the launch", ""); err == nil || err.Error() != "No skill called /reveiw here." {
+			t.Errorf("%s: %v", detail, err)
+		}
+	}
+	body = `{"detail":"threads: invalid: No agent or person named @review"}`
+	if _, err := b.Send(t.Context(), "s1", "/review with @review", ""); err == nil || !strings.Contains(err.Error(), "No agent or person named @review") {
+		t.Errorf("an unknown agent was reported as a skill: %v", err)
+	}
+}

@@ -300,6 +300,70 @@ func TestSlashOpensTheCommandMenu(t *testing.T) {
 	}
 }
 
+// send types a line and presses enter, then delivers what the server said.
+func send(t *testing.T, m *model, line string) {
+	t.Helper()
+	typeText(m, line)
+	if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil {
+		m.Update(run(t, cmd))
+	}
+}
+
+func TestASlashSkillGoesToTheServer(t *testing.T) {
+	for _, line := range []string{"/review the launch", "/review", "/compare-sources, then pick one", "/var/log/app.log says what?"} {
+		f := newFakeServer()
+		m := testModel(f)
+		send(t, m, line)
+		if len(f.created) != 1 || f.created[0] != ":"+line {
+			t.Errorf("%q: created %v, notice %q", line, f.created, m.notice)
+		}
+		send(t, m, line)
+		if len(f.sent) != 1 || f.sent[0] != line {
+			t.Errorf("%q: sent %v, notice %q", line, f.sent, m.notice)
+		}
+	}
+}
+
+func TestTheTerminalsCommandsWinOverASkill(t *testing.T) {
+	f := newFakeServer()
+	m := testModel(f)
+	send(t, m, "/stop now")
+	if len(f.created) != 0 || m.notice != "Nothing is running." {
+		t.Fatalf("created %v, notice %q", f.created, m.notice)
+	}
+}
+
+func TestALineTheTerminalCannotReadStaysInTheInput(t *testing.T) {
+	for _, line := range []string{"/Review the launch", "/repo:deploy staging"} {
+		f := newFakeServer()
+		m := testModel(f)
+		send(t, m, line)
+		if len(f.created) != 0 || m.input.Value() != line || !strings.Contains(m.notice, "Unknown command "+firstWord(line)+".") {
+			t.Fatalf("created %v, input %q, notice %q", f.created, m.input.Value(), m.notice)
+		}
+	}
+}
+
+func TestARefusedSkillGoesBackInTheInput(t *testing.T) {
+	f := newFakeServer()
+	f.refuse = errors.New("No skill called /reveiw here.")
+	m := testModel(f)
+	send(t, m, "/reveiw the launch")
+	if m.input.Value() != "/reveiw the launch" || m.notice != "No skill called /reveiw here." {
+		t.Fatalf("input %q, notice %q", m.input.Value(), m.notice)
+	}
+}
+
+func TestASkillWaitsWhileTheSessionOpens(t *testing.T) {
+	m := testModel(newFakeServer())
+	m.submit("first")
+	typeText(m, "/review the launch")
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.input.Value() != "/review the launch" {
+		t.Fatalf("input %q, notice %q", m.input.Value(), m.notice)
+	}
+}
+
 func TestMentionCompletesAnAgent(t *testing.T) {
 	f := newFakeServer()
 	m := testModel(f)
