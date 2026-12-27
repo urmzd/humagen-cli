@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.8.0 -->
+## 0.8.0 (2026-12-27)
+
+### Features
+
+- list skills in the terminal's / menu (#34) ([d8a719e](https://github.com/urmzd/humagen-cli/commit/d8a719e15c78263d8511880ccea734d410cc12f2))
+
+[Full Changelog](https://github.com/urmzd/humagen-cli/compare/v0.7.1...v0.8.0)
+
+
 <!-- sr:release 0.7.1 -->
 ## 0.7.1 (2026-12-27)
 
