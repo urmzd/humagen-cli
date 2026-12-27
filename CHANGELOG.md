@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.7.1 -->
+## 0.7.1 (2026-12-27)
+
+### Bug Fixes
+
+- run a workspace skill with /name in the terminal (#33) ([1c3a0a7](https://github.com/urmzd/humagen-cli/commit/1c3a0a7019a372905c6156a262caaca2e6996758))
+
+[Full Changelog](https://github.com/urmzd/humagen-cli/compare/v0.7.0...v0.7.1)
+
+
 <!-- sr:release 0.7.0 -->
 ## 0.7.0 (2026-12-25)
 
