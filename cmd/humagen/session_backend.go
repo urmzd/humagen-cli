@@ -76,6 +76,7 @@ func (b *sessionBackend) readReadiness(ctx context.Context) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.target.NotReady, b.target.NoModel, b.target.NoAgent = "", false, noAgent
+	b.target.Project = me.PersonalProject
 	if !me.Ready.OK {
 		b.target.NotReady = notReadyWords(me.Ready.Cause, b.target.Local)
 		b.target.NoModel = me.Ready.Cause == "no_provider"
@@ -158,6 +159,22 @@ func (b *sessionBackend) Agents(ctx context.Context) ([]sessionui.Agent, error) 
 			model = a.Spec.Provider + "/" + model
 		}
 		out = append(out, sessionui.Agent{Model: model, Name: a.Spec.Name, Display: display, Description: a.Spec.Description, Coordinator: a.Job == "coordinator"})
+	}
+	return out, nil
+}
+
+func (b *sessionBackend) Skills(ctx context.Context, project string) ([]sessionui.Skill, error) {
+	skills, err := b.client.Skills(ctx, project)
+	var refused *humagenapi.StatusError
+	if errors.As(err, &refused) && refused.Code == http.StatusNotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]sessionui.Skill, 0, len(skills))
+	for _, s := range skills {
+		out = append(out, sessionui.Skill{Name: s.Name, Description: s.Description, Hint: s.ArgumentHint})
 	}
 	return out, nil
 }
@@ -412,7 +429,7 @@ func serverSummary(s humagenapi.SessionSummary) sessionui.Summary {
 }
 
 func serverSession(v humagenapi.SessionView) sessionui.Session {
-	out := sessionui.Session{Summary: serverSummary(v.SessionSummary)}
+	out := sessionui.Session{Summary: serverSummary(v.SessionSummary), Project: v.Project}
 	if a := v.Thread.Approval; a != nil && a.Mode == "auto" {
 		out.AutoApproval = true
 	}

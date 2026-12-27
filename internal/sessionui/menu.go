@@ -1,6 +1,7 @@
 package sessionui
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -55,6 +56,8 @@ type menuItem struct {
 	label string
 	does  string
 	value string
+	// skill says the item starts a message, where a command runs.
+	skill bool
 }
 
 // menu is the list under the input.
@@ -95,14 +98,19 @@ func (m *menu) view(width int) string {
 		start = m.sel - menuRows + 1
 	}
 	end := min(start+menuRows, len(m.items))
+	// A long name runs past the column, so that it does not take the room of
+	// what the other rows say.
 	labelWidth := 0
 	for _, it := range m.items[start:end] {
-		labelWidth = max(labelWidth, ansi.StringWidth(it.label))
+		if w := ansi.StringWidth(it.label); w <= width/2 {
+			labelWidth = max(labelWidth, w)
+		}
 	}
 	var rows []string
 	for i := start; i < end; i++ {
 		it := m.items[i]
-		label := it.label + strings.Repeat(" ", labelWidth-ansi.StringWidth(it.label))
+		label := ansi.Truncate(it.label, max(width-2, 1), "…")
+		label += strings.Repeat(" ", max(labelWidth-ansi.StringWidth(label), 0))
 		row := "  " + label
 		if i == m.sel {
 			row = styleSelect.Render("› " + label)
@@ -115,7 +123,44 @@ func (m *menu) view(width int) string {
 		}
 		rows = append(rows, row)
 	}
+	if below := m.below(end); below != "" {
+		rows = append(rows, "  "+styleMuted.Render(ansi.Truncate(below, max(width-2, 1), "…")))
+	}
 	return strings.Join(rows, "\n")
+}
+
+// below counts the commands and skills after the rows shown, so that a
+// person who types only a slash sees that there are skills.
+func (m *menu) below(end int) string {
+	if m.kind != menuCommands {
+		return ""
+	}
+	skills := 0
+	for _, it := range m.items[end:] {
+		if it.skill {
+			skills++
+		}
+	}
+	var parts []string
+	if n := len(m.items) - end - skills; n > 0 {
+		parts = append(parts, count(n, "more command"))
+	}
+	if skills > 0 {
+		word := "skill"
+		if end > 0 && m.items[end-1].skill {
+			word = "more skill"
+		}
+		parts = append(parts, count(skills, word))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// count is a number of things, for example "2 skills".
+func count(n int, thing string) string {
+	if n == 1 {
+		return "1 " + thing
+	}
+	return strconv.Itoa(n) + " " + thing + "s"
 }
 
 // commandItems are the commands that start with prefix.

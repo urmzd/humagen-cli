@@ -30,6 +30,9 @@ type fakeServer struct {
 	added     int
 	compacted []string
 	host      []bool
+	// skills are each project's, and asked the projects they were read for.
+	skills map[string][]Skill
+	asked  []string
 }
 
 func newFakeServer() *fakeServer {
@@ -44,6 +47,13 @@ func newFakeServer() *fakeServer {
 func (f *fakeServer) Target() Target { return f.target }
 func (f *fakeServer) Agents(context.Context) ([]Agent, error) {
 	return f.agents, nil
+}
+
+func (f *fakeServer) Skills(_ context.Context, project string) ([]Skill, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, project)
+	return f.skills[project], f.refuse
 }
 
 func (f *fakeServer) Hues(_ context.Context, names ...string) (map[string]float64, error) {
@@ -320,6 +330,156 @@ func TestASlashSkillGoesToTheServer(t *testing.T) {
 		send(t, m, line)
 		if len(f.sent) != 1 || f.sent[0] != line {
 			t.Errorf("%q: sent %v, notice %q", line, f.sent, m.notice)
+		}
+	}
+}
+
+// labels are what the open menu lists.
+func labels(m *model) string {
+	var out []string
+	for _, it := range m.menu.items {
+		out = append(out, it.label)
+	}
+	return strings.Join(out, " ")
+}
+
+// withSkills is a terminal that has read its server's skills.
+func withSkills(f *fakeServer) *model {
+	f.skills = map[string][]Skill{"": {
+		{Name: "draft-plan", Description: "Writes a plan\n  with owners and dates.", Hint: "[topic]"},
+		{Name: "draft", Description: "Writes a first draft."},
+		{Name: "stop", Description: "A skill with a command's name."},
+	}}
+	m := testModel(f)
+	m.Update(m.readSkills()())
+	return m
+}
+
+func TestTheSlashMenuListsSkillsAfterCommands(t *testing.T) {
+	m := withSkills(newFakeServer())
+	typeText(m, "/")
+	if len(m.menu.items) != len(commands)+2 || !strings.HasSuffix(labels(m), "/quit /draft-plan /draft") {
+		t.Fatalf("menu %s", labels(m))
+	}
+	if view := ansi.Strip(m.menu.view(100)); !strings.HasSuffix(view, "\n  2 more commands, 2 skills") {
+		t.Fatalf("a person who types only a slash is not told of the skills:\n%s", view)
+	}
+	press(m, tea.KeyUp)
+	if view := ansi.Strip(m.menu.view(100)); !strings.HasSuffix(view, "› /draft       Writes a first draft") || !strings.Contains(view, "/draft-plan  Writes a plan with owners and dates\n") {
+		t.Fatalf("the end of the menu:\n%s", view)
+	}
+	press(m, tea.KeyUp)
+	if view := ansi.Strip(m.menu.view(100)); !strings.HasSuffix(view, "\n  1 more skill") {
+		t.Fatalf("one skill below:\n%s", view)
+	}
+}
+
+func TestAPickedSkillWaitsForWhatItIsFor(t *testing.T) {
+	for _, key := range []tea.KeyType{tea.KeyEnter, tea.KeyTab} {
+		f := newFakeServer()
+		m := withSkills(f)
+		typeText(m, "/dr")
+		press(m, key)
+		if m.input.Value() != "/draft-plan " || m.menu.open() || len(f.created) != 0 {
+			t.Fatalf("input %q, menu %s, created %v", m.input.Value(), labels(m), f.created)
+		}
+		if view := ansi.Strip(m.View()); !strings.HasSuffix(view, "\n  Takes: [topic]") {
+			t.Fatalf("the skill does not say what it takes:\n%s", view)
+		}
+		typeText(m, "t")
+		if view := ansi.Strip(m.View()); strings.Contains(view, "Takes:") {
+			t.Fatalf("still says what the skill takes:\n%s", view)
+		}
+		press(m, tea.KeyBackspace)
+		send(t, m, "the launch")
+		if len(f.created) != 1 || f.created[0] != ":/draft-plan the launch" {
+			t.Fatalf("created %v", f.created)
+		}
+	}
+}
+
+func TestASkillTypedInFullIsSent(t *testing.T) {
+	f := newFakeServer()
+	m := withSkills(f)
+	send(t, m, "/draft")
+	if len(f.created) != 1 || f.created[0] != ":/draft" || m.menu.open() {
+		t.Fatalf("created %v, input %q", f.created, m.input.Value())
+	}
+}
+
+func TestTheOpenMenuGetsSkillsAddedSince(t *testing.T) {
+	f := newFakeServer()
+	m := withSkills(f)
+	f.skills[""] = append([]Skill{{Name: "cite", Description: "Checks sources."}}, f.skills[""]...)
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	press(m, tea.KeyUp)
+	if it, _ := m.menu.selected(); it.value != "/draft" {
+		t.Fatalf("selected %+v", it)
+	}
+	for _, c := range cmd().(tea.BatchMsg) {
+		if c != nil {
+			if reply, ok := c().(serverReply); ok {
+				m.Update(reply)
+			}
+		}
+	}
+	if it, _ := m.menu.selected(); it.value != "/draft" || !strings.Contains(labels(m), "/quit /cite /draft-plan") {
+		t.Fatalf("selected %+v of %s", it, labels(m))
+	}
+	n := len(f.asked)
+	typeText(m, "d")
+	if len(f.asked) != n {
+		t.Fatal("every letter read the skills again")
+	}
+}
+
+func TestSkillsAreThoseOfTheSessionsProject(t *testing.T) {
+	f := newFakeServer()
+	m := withSkills(f)
+	f.target.Project = "personal-ada"
+	m.Update(m.readSkills()())
+	if f.asked[len(f.asked)-1] != "personal-ada" {
+		t.Fatalf("a new session's skills were read for %q", f.asked)
+	}
+	f.skills["team"] = []Skill{{Name: "standup"}}
+	late := m.readSkills()()
+	m.show(Session{Summary: Summary{ID: "s9"}, Project: "team"})
+	m.Update(late)
+	typeText(m, "/")
+	if strings.Contains(labels(m), "/draft") {
+		t.Fatalf("another project's skills: %s", labels(m))
+	}
+	m.Update(m.readSkills()())
+	if !strings.HasSuffix(labels(m), "/quit /standup") || f.asked[len(f.asked)-1] != "team" {
+		t.Fatalf("menu %s, asked %q", labels(m), f.asked)
+	}
+}
+
+func TestAMenuWithoutSkillsStillHasCommands(t *testing.T) {
+	f := newFakeServer()
+	f.refuse = errors.New("the server is away")
+	m := testModel(f)
+	m.Update(m.readSkills()())
+	typeText(m, "/")
+	if len(m.menu.items) != len(commands) || m.notice != "Could not list skills: the server is away" {
+		t.Fatalf("menu %s, notice %q", labels(m), m.notice)
+	}
+}
+
+func TestALongSkillNameLeavesRoomForTheOthers(t *testing.T) {
+	f := newFakeServer()
+	m := testModel(f)
+	long := "/" + strings.Repeat("a-", 30) + "a"
+	m.menu = menu{kind: menuCommands, items: []menuItem{{label: "/new", does: "Start a new session"}, {label: long, does: "Does much", skill: true}}}
+	for _, width := range []int{40, 52, 100} {
+		view := ansi.Strip(m.menu.view(width))
+		if !strings.Contains(view, "/new  Start a new session") {
+			t.Errorf("width %d:\n%s", width, view)
+		}
+		for _, row := range strings.Split(view, "\n") {
+			if ansi.StringWidth(row) > width {
+				t.Errorf("width %d: a row of %d", width, ansi.StringWidth(row))
+			}
 		}
 	}
 }
