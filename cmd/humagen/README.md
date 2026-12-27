@@ -132,8 +132,8 @@ When the local server runs tools on this machine (`/config`, **Tools run**), age
 | --- | --- |
 | `enter` | Send. `alt+enter` adds a line. |
 | `@` | Complete a subagent's name. The main agent brings it in. |
-| `/` | Complete a command: `/new`, `/sessions`, `/agents`, `/config`, `/approvals`, `/compact`, `/context`, `/stop`, `/web`, `/help`, `/quit`. `/context` switches this terminal to another saved server. `/compact` has a long session's older messages summarized for the agents, and you keep every message. `/sessions` lists those that need you first. |
-| `/name` | Start a message with a skill of the workspace, as in `/draft-plan the launch`. The agent gets the skill's instructions. A name the server does not know is refused, and your words stay in the input. The terminal's own commands win over a skill of the same name; `$name` still reaches it. |
+| `/` | Complete a command or a skill. The commands: `/new`, `/sessions`, `/agents`, `/config`, `/approvals`, `/compact`, `/context`, `/stop`, `/web`, `/help`, `/quit`. `/context` switches this terminal to another saved server. `/compact` has a long session's older messages summarized for the agents, and you keep every message. `/sessions` lists those that need you first. After the commands come the skills of the session's project, with what each does. |
+| `/name` | Start a message with a skill of the workspace, as in `/draft-plan the launch`. The agent gets the skill's instructions. `enter` or `tab` on a skill in the menu puts its name in the input and says what it takes; a name typed in full is sent. A name the server does not know is refused, and your words stay in the input. The terminal's own commands win over a skill of the same name; `$name` still reaches it. |
 | `tab`, `enter` | Pick the main agent or a subagent and open or close its work. `ctrl+o` opens or closes all work. |
 | `x` | Stop the picked subagent alone. The others go on, and the main agent hears what it had said. |
 | `shift+tab` | Switch who decides tool calls: you, or the workspace's approval agent. |

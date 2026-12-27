@@ -38,7 +38,7 @@ func TestCreateSessionSendsWorkdirOnlyToACapableLocalServer(t *testing.T) {
 					return
 				}
 				if r.Method == http.MethodGet && r.URL.Path == "/api/v1/me" {
-					_, _ = io.WriteString(w, `{"ready":{"ok":false,"cause":"no_provider"}}`)
+					_, _ = io.WriteString(w, `{"personal_project":"personal-ada","ready":{"ok":false,"cause":"no_provider"}}`)
 					return
 				}
 				if r.Method == http.MethodGet && r.URL.Path == "/api/v1/agents" {
@@ -87,6 +87,9 @@ func TestCreateSessionSendsWorkdirOnlyToACapableLocalServer(t *testing.T) {
 			}
 			if got := backend.Target().Workdir; got != tc.wantWorkdir {
 				t.Errorf("displayed workdir = %q, want %q", got, tc.wantWorkdir)
+			}
+			if got := backend.Target().Project; got != "personal-ada" {
+				t.Errorf("a new session's project = %q", got)
 			}
 			if got := backend.Target().NotReady; !strings.Contains(got, "no model yet") && !strings.Contains(got, "No model yet") {
 				t.Errorf("not ready = %q, want what is missing", got)
@@ -215,6 +218,37 @@ func TestCompactSaysWhenOrWhyNotInTheServersWords(t *testing.T) {
 	code, body = http.StatusConflict, `{"detail":"there is nothing in this session to compact now"}`
 	if _, err := b.Compact(t.Context(), "s1"); err == nil || err.Error() != "There is nothing in this session to compact now." {
 		t.Fatalf("refused: %v", err)
+	}
+}
+
+func TestSkillsAreReadForAProject(t *testing.T) {
+	code, asked := http.StatusOK, ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.URL.RequestURI()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		_, _ = io.WriteString(w, `{"skills":[{"name":"draft-plan","description":"Writes a plan.","argument_hint":"[topic]","from":"team"}]}`)
+	}))
+	t.Cleanup(server.Close)
+	client, err := humagenapi.New(server.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &sessionBackend{client: client}
+	want := sessionui.Skill{Name: "draft-plan", Description: "Writes a plan.", Hint: "[topic]"}
+	for project, uri := range map[string]string{"": "/api/v1/skills", "team": "/api/v1/skills?project=team"} {
+		if got, err := b.Skills(t.Context(), project); err != nil || len(got) != 1 || got[0] != want || asked != uri {
+			t.Errorf("Skills(%q) asked %s: %+v, %v", project, asked, got, err)
+		}
+	}
+	// A server from before skills could be listed has none to offer.
+	code = http.StatusNotFound
+	if got, err := b.Skills(t.Context(), ""); err != nil || len(got) != 0 {
+		t.Errorf("an older server: %+v, %v", got, err)
+	}
+	code = http.StatusForbidden
+	if _, err := b.Skills(t.Context(), ""); err == nil {
+		t.Error("a refusal was taken for no skills")
 	}
 }
 

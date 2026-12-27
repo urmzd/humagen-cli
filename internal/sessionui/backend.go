@@ -18,6 +18,9 @@ type Backend interface {
 	Target() Target
 	// Agents lists the agents the person may talk to.
 	Agents(ctx context.Context) ([]Agent, error)
+	// Skills lists the skills a message in a project may start with. "" is
+	// the workspace. A server too old to list them has none.
+	Skills(ctx context.Context, project string) ([]Skill, error)
 	// Hues returns each named agent's hue in degrees, as the console draws it.
 	Hues(ctx context.Context, names ...string) (map[string]float64, error)
 	// Sessions lists the person's recent root sessions, newest first.
@@ -83,6 +86,8 @@ type Target struct {
 	Storage string
 	// Workspace is the workspace name.
 	Workspace string
+	// Project is the project a new session goes in, "" for the workspace.
+	Project string
 	// Local is true for the server this machine started.
 	Local bool
 	// Workdir is the directory new sessions' agents work in, on this
@@ -115,6 +120,14 @@ type Agent struct {
 	Coordinator bool
 	// Model is what the agent runs on, as "provider/model".
 	Model string
+}
+
+// Skill is a skill a message may start with, as /<name>.
+type Skill struct {
+	Name        string
+	Description string
+	// Hint is what the skill takes after its name, for example "[topic]".
+	Hint string
 }
 
 // Label is the agent's display name, else its name.
@@ -165,6 +178,8 @@ func (s Summary) word() string {
 // Session is a session as the server shows it.
 type Session struct {
 	Summary
+	// Project is the project it belongs to, "" for the workspace.
+	Project  string
 	Messages []Message
 	// Children are the session's child sessions: the agents it brought in.
 	Children []Summary

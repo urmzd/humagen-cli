@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Options start the terminal.
@@ -119,6 +120,12 @@ type (
 		backend   Backend
 		err       error
 	}
+	// skillsMsg is the skills of one project.
+	skillsMsg struct {
+		project string
+		skills  []Skill
+		err     error
+	}
 	sessionsMsg struct {
 		list []Summary
 		err  error
@@ -149,6 +156,9 @@ type model struct {
 	input  textarea.Model
 	tr     *transcript
 	agents []Agent
+	// skills are those of the project skillsOf, "" for the workspace.
+	skills   []Skill
+	skillsOf string
 
 	// sessionID is the open session, or "" before the first message.
 	sessionID string
@@ -230,6 +240,11 @@ func newModel(ctx context.Context, o Options) *model {
 }
 
 func (m *model) Init() tea.Cmd {
+	return tea.Batch(m.begin(), m.readSkills())
+}
+
+// begin opens what the command line asked for.
+func (m *model) begin() tea.Cmd {
 	switch {
 	case m.o.Resume != "":
 		// The scrollback cannot be drawn again, so agents' names and colors
@@ -572,6 +587,9 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notice = msg.notice
 		}
 		return m, m.show(msg.session)
+	case skillsMsg:
+		m.showSkills(msg)
+		return m, nil
 	case heardMsg:
 		if msg.err != nil {
 			m.notice = "Could not read an agent's question: " + msg.err.Error()
@@ -627,12 +645,12 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.contextGen++
 		m.pending = 0
 		m.o.Backend, m.hostTools = msg.backend, nil
-		m.agents = nil
+		m.agents, m.skills, m.skillsOf = nil, nil, ""
 		m.paint.hues, m.paint.names = map[string]float64{}, map[string]string{}
 		m.opened, m.focus, m.stopping = map[string]bool{}, "", map[string]bool{}
 		m.nextAgent, m.autoApproval, m.noFolder = m.startAgent(), m.harness.AutoApproval, m.harness.NoFolder
 		m.notice = ""
-		return m, tea.Batch(tea.Println(m.paint.welcome(m.target())+"\n"), m.load())
+		return m, tea.Batch(tea.Println(m.paint.welcome(m.target())+"\n"), m.load(), m.readSkills())
 	case sessionsMsg:
 		m.pending = max(m.pending-1, 0)
 		if msg.err != nil {
@@ -786,10 +804,12 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	case tea.KeyEnter:
-		if it, ok := m.menu.selected(); ok {
+		text := m.input.Value()
+		// A skill typed in full is a message, and is sent.
+		if it, ok := m.menu.selected(); ok && (!it.skill || text != it.value) {
 			return m, m.choose(it)
 		}
-		text := m.input.Value()
+		m.menu.close()
 		if text == "" && m.focus != "" {
 			m.opened[m.focus] = !m.isOpen(m.focus)
 			return m, nil
@@ -800,7 +820,7 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if unknownCommand(text) {
 			// The words stay in the input, to be put right.
-			m.notice = "Unknown command " + firstWord(text) + ". Type / to see the commands."
+			m.notice = "Unknown command " + firstWord(text) + ". Type / to see the commands and skills."
 			return m, nil
 		}
 		command := isCommand(firstWord(text))
@@ -828,7 +848,13 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(k)
 	m.resizeInput()
+	wasSlash := m.menu.kind == menuCommands
 	m.refreshMenu()
+	if m.menu.kind == menuCommands && !wasSlash {
+		// Skills change while the terminal is open: the menu shows those it
+		// has, then the server's.
+		cmd = tea.Batch(cmd, m.readSkills())
+	}
 	return m, cmd
 }
 
@@ -938,8 +964,8 @@ func (m *model) dockKey(q Question, msg Message, key string) (tea.Cmd, bool) {
 	return nil, false
 }
 
-// refreshMenu opens the menu the input asks for: commands after a leading
-// slash, agents after an @.
+// refreshMenu opens the menu the input asks for: commands and skills after a
+// leading slash, agents after an @.
 func (m *model) refreshMenu() {
 	text := m.input.Value()
 	if m.menu.kind == menuAgents || m.menu.kind == menuInstall || m.menu.kind == menuLead || m.menu.kind == menuConfig || m.menu.kind == menuSessions || m.menu.kind == menuContexts {
@@ -949,7 +975,7 @@ func (m *model) refreshMenu() {
 		m.menu.close()
 	}
 	if strings.HasPrefix(text, "/") && !strings.ContainsAny(text, " \n") {
-		m.menu = menu{kind: menuCommands, items: commandItems(text)}
+		m.menu = menu{kind: menuCommands, items: m.slashItems(text)}
 		return
 	}
 	if word, _, ok := mentionAt(text); ok {
@@ -964,6 +990,10 @@ func (m *model) complete(it menuItem) {
 	switch m.menu.kind {
 	case menuCommands:
 		m.input.SetValue(it.value)
+		if it.skill {
+			// What the skill is for comes after its name.
+			m.input.SetValue(it.value + " ")
+		}
 	case menuMention:
 		text := m.input.Value()
 		if _, at, ok := mentionAt(text); ok {
@@ -977,7 +1007,7 @@ func (m *model) complete(it menuItem) {
 // choose acts on the selected menu item.
 func (m *model) choose(it menuItem) tea.Cmd {
 	kind := m.menu.kind
-	if kind == menuMention {
+	if kind == menuMention || it.skill {
 		m.complete(it)
 		return nil
 	}
@@ -1104,7 +1134,7 @@ func help() string {
 	var b strings.Builder
 	b.WriteString(styleBold.Render("Keys") + "\n")
 	for _, k := range [][2]string{
-		{"enter", "Send"}, {"alt+enter", "New line"}, {"@", "Ask for a subagent"}, {"/", "Commands"},
+		{"enter", "Send"}, {"alt+enter", "New line"}, {"@", "Ask for a subagent"}, {"/", "Commands and skills"},
 		{"shift+tab", "Switch approvals"}, {"tab", "Pick an agent at work"}, {"enter", "Open or close the picked agent's work"},
 		{"x", "Stop the picked agent alone"}, {"ctrl+o", "Open or close all work"},
 		{"esc", "Stop all work"}, {"ctrl+c twice", "Leave"},
@@ -1146,6 +1176,8 @@ func (m *model) View() string {
 		parts = append(parts, "  "+styleWarning.Render(m.notice))
 	case m.menu.kind == menuConfig:
 		parts = append(parts, m.paint.hints([2]string{"↑↓", "move"}, [2]string{"enter", "change"}, [2]string{"esc", "close"}))
+	case m.takes() != "":
+		parts = append(parts, "  "+styleMuted.Render(ansi.Truncate("Takes: "+m.takes(), max(width-2, 10), "…")))
 	case m.input.Value() != "" || m.menu.open():
 	case m.focus == mainItem:
 		parts = append(parts, m.paint.hints([2]string{"tab", "next agent"}, [2]string{"enter", "open or close"}, [2]string{"x", "stop everything"}, [2]string{"esc", "back"}))
