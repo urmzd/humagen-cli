@@ -183,12 +183,12 @@ func (b *sessionBackend) Sessions(ctx context.Context, limit int) ([]sessionui.S
 }
 
 func (b *sessionBackend) Create(ctx context.Context, n sessionui.NewSession) (sessionui.Session, error) {
-	in := humagenapi.SessionInput{Text: n.Text, Agent: n.Agent, Workdir: b.workdir}
+	in := humagenapi.SessionInput{Text: skillAlias(n.Text), Agent: n.Agent, Workdir: b.workdir}
 	if n.NoFolder {
 		in.Workdir = ""
 	}
 	v, err := b.client.CreateSession(ctx, in)
-	return serverSession(v), err
+	return serverSession(v), noSkill(err, n.Text)
 }
 
 func (b *sessionBackend) Open(ctx context.Context, id string) (sessionui.Session, error) {
@@ -197,8 +197,37 @@ func (b *sessionBackend) Open(ctx context.Context, id string) (sessionui.Session
 }
 
 func (b *sessionBackend) Send(ctx context.Context, id, text, agent string) (sessionui.Session, error) {
-	v, err := b.client.Send(ctx, id, humagenapi.MessageInput{Text: text, Agent: agent})
-	return serverSession(v), err
+	v, err := b.client.Send(ctx, id, humagenapi.MessageInput{Text: skillAlias(text), Agent: agent})
+	return serverSession(v), noSkill(err, text)
+}
+
+// skillAlias writes the skill a message starts with as the server's $<name>.
+// The server reads /<name> too, but takes one it does not know for plain
+// text, so a mistyped skill would go to the agent without its instructions.
+// It refuses an unknown $<name> before anything is posted.
+func skillAlias(text string) string {
+	if _, ok := sessionui.NamesSkill(text); !ok {
+		return text
+	}
+	return "$" + strings.TrimPrefix(strings.TrimSpace(text), "/")
+}
+
+// noSkill says that the skill a message starts with is not there, when that
+// is why the server refused the message.
+func noSkill(err error, text string) error {
+	name, ok := sessionui.NamesSkill(text)
+	var refused *humagenapi.StatusError
+	if !ok || !errors.As(err, &refused) || refused.Code != http.StatusBadRequest {
+		return err
+	}
+	// Servers name an unknown skill as they name an unknown agent, so a
+	// message that also tags @<name> keeps the server's words.
+	unknown := strings.Contains(refused.Status, "there is no skill called "+name) ||
+		strings.Contains(refused.Status, "No agent or person named @"+name) && !strings.Contains(text, "@"+name)
+	if !unknown {
+		return err
+	}
+	return errors.New("No skill called /" + name + " here.")
 }
 
 func (b *sessionBackend) Compact(ctx context.Context, id string) (bool, error) {
@@ -422,6 +451,9 @@ func serverMessage(m humagenapi.SessionMessage) sessionui.Message {
 		}
 	}
 	out.Text = strings.Join(text, "\n\n")
+	if out.Author.Kind != "agent" {
+		out.Text = sessionui.SkillShown(out.Text)
+	}
 	if r := m.Run; r != nil {
 		out.Run = r.ID
 		out.Error = r.Error
