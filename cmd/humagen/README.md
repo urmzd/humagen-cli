@@ -21,7 +21,7 @@ humagen context use team
 humagen evals run smoke           # Submit the saved suite to the selected server
 ```
 
-`humagen` installs `humagenctl`, the local server, when it is missing and asks you first. Remote contexts need only the client.
+At a terminal, `humagen` installs `humagenctl`, the local server, when it is missing. A script gets the install command instead. Remote contexts need only the client.
 The local server's log is `server-PORT.log` in the user cache directory, under `humagen-cli` (`%LocalAppData%\humagen-cli` on Windows). A log over 4 MiB is moved to `server-PORT.log.1` before the next start.
 When another service holds the local port, `humagen` says so. Set `HUMAGEN_LOCAL_URL` to another loopback port, such as `http://127.0.0.1:8090`.
 
@@ -97,9 +97,9 @@ humagen --context team           # use the team server for this run only
 | `HUMAGEN_POSTGRES_URL` | Storage. Without it, sessions end when the server stops. |
 | Docker | The sandbox agents' tools run in. Without it, agents answer but their tools are off, unless `/config` has them run on this machine. |
 
-The welcome panel says what is missing and how to add it. A `humagen.yaml` in the settings folder, which `humagenctl setup` writes, still wins. Scripts are never asked and never install: they get the install command.
+The welcome panel says what is missing and how to add it. A `humagen.yaml` in the settings folder, which `humagenctl setup` writes, still wins. Scripts never install: they get the install command.
 
-A new local workspace, with no sessions and no agents of its own, also gets the Store's core agents: writing, analysis, code and reviews. In any other workspace without subagents, `/agents` offers them.
+A new workspace has no agents, and `/agents` offers the built-in coordinator with the agents recommended with it. In a workspace whose main agent has no subagents, `/agents` offers the built-in agents for writing, analysis, code and reviews.
 
 ### One main agent
 
