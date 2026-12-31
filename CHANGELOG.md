@@ -1,5 +1,21 @@
 # Changelog
 
+<!-- sr:release 0.8.1 -->
+## 0.8.1 (2026-12-31)
+
+### Bug Fixes
+
+- **deps**: update pgx to v5.14.1 (#39) ([b3493d1](https://github.com/urmzd/humagen-cli/commit/b3493d19dbcb35ba19f2caa3497f6e5937fd5876))
+
+### Misc
+
+- correct the first run and restore a missing changelog entry (#38) ([ff84095](https://github.com/urmzd/humagen-cli/commit/ff84095c593d2d7a2b35c7c1f32190f94167f434))
+- **deps**: bump github.com/charmbracelet/x/ansi from 0.12.1 to 0.12.2 (#35) ([83dcc67](https://github.com/urmzd/humagen-cli/commit/83dcc677c7e1ffad0501fe2bea5b3bc250146f92))
+- **deps**: bump github.com/jackc/pgx/v5 from 5.13.0 to 5.14.0 (#37) ([5185d12](https://github.com/urmzd/humagen-cli/commit/5185d1216378752e0c11a5a38136bd052764a316))
+
+[Full Changelog](https://github.com/urmzd/humagen-cli/compare/v0.8.0...v0.8.1)
+
+
 <!-- sr:release 0.8.0 -->
 ## 0.8.0 (2026-12-27)
 
