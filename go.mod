@@ -10,7 +10,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.12.2
 	github.com/coder/acp-go-sdk v0.20.0
 	github.com/gofrs/flock v0.13.2
-	github.com/jackc/pgx/v5 v5.14.0
+	github.com/jackc/pgx/v5 v5.14.1
 	github.com/lucasb-eyer/go-colorful v1.5.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/spf13/cobra v1.10.2
